@@ -47,7 +47,9 @@ android {
         }
         create("prod") {
             dimension = "env"
-            buildConfigField("String", "API_BASE_URL", "\"https://api.anylo.in/v1/\"")
+            // Until anylo.in is live; override with -Panylo.prodApiUrl=...
+            val prodUrl = (project.findProperty("anylo.prodApiUrl") as String?) ?: "https://anylo.dofida.in/api/v1/"
+            buildConfigField("String", "API_BASE_URL", "\"$prodUrl\"")
         }
     }
 
