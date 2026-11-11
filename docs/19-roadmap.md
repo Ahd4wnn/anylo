@@ -283,21 +283,52 @@ Left to a CA or a licensed GSP on purpose: tax audit (Form 26), certificates (CM
 - [ ] `feat(api)`: invoice send + status
 - [ ] `feat(api)`: due reminders
 
-**Admin**
-- [ ] `feat(api)`, `feat(web)`: overview
-- [ ] `feat(api)`, `feat(web)`: shops
-- [ ] `feat(api)`, `feat(web)`: owners
-- [ ] `feat(api)`, `feat(web)`: subscriptions
-- [ ] `feat(api)`, `feat(web)`: customers (A)
-- [ ] `feat(api)`, `feat(web)`: notifications
-- [ ] `feat(api)`, `feat(web)`: crashes
-- [ ] `feat(api)`, `feat(web)`: ledger port
-- [ ] `feat(api)`, `feat(web)`: GST rates
-- [ ] `feat(api)`, `feat(web)`: plans
-- [ ] `feat(api)`, `feat(web)`: flags
-- [ ] `feat(api)`, `feat(web)`: AI usage
-- [ ] `feat(api)`, `feat(web)`: audit
-- [ ] `feat(api)`, `feat(web)`: impersonation
+**Admin panel: run the whole platform from one place** (for Dofida, role `admin`; `support` sees a narrower slice. API in `05-api.md` §admin, routes in `13-web.md`, subscription tools in `10-subscription-razorpay.md` §6)
+
+Principles
+- Separate area at `/admin` with its own layout and nav, never mixed into the shop app. An admin who logs in lands there, not on an empty POS.
+- Answer "is the business healthy, and who needs help today?" on the first screen, before any table.
+- Every admin action that changes data asks for a reason, is written to `audit_log`, and is reversible where it can be (deactivate, not delete).
+- Support gets read access plus safe fixes (extend trial up to 30 days, send password reset, read-only impersonation). Money, PII exports, deletes, plans and flags are admin-only.
+- Built for speed: global search (shop, owner, phone, email, GSTIN, invoice no.) with a keyboard shortcut, saved filters, CSV export on every list.
+- Shop owners' customers are PII: the directory is admin-only, every view and export is audited, phone numbers masked unless revealed with a reason.
+
+Phase A: see and help (first release, needed for launch)
+- [ ] `feat(api)`: platform role guard on `/admin/*` (A, Su) + admin-only permissions; RLS stays on, admin queries go through the platform predicate, never `privileged_session()` in handlers
+- [ ] `feat(web)`: admin shell: own layout, nav, global search, login redirects admin/support to `/admin`
+- [ ] `feat(api)`, `feat(web)`: overview: shops total / trialing / paying / expired / inactive, new signups (7 / 30 days), trial → paid conversion, MRR, churn, bills created today across Anylo, and a "needs attention" list (trial ending in 3 days with no bills, payment failed, no login in 14 days, crash spike)
+- [ ] `feat(api)`, `feat(web)`: shops list: name, city / state, business type, scheme, owner, plan status, days left, last bill, bills this month, staff count; filters by status, health and signup date
+- [ ] `feat(api)`, `feat(web)`: shop detail: profile + GSTIN, owners and staff (with last login), subscription timeline, usage (bills per day sparkline, items, customers), devices / app versions, notes from support, recent audit
+- [ ] `feat(api)`, `feat(web)`: owners: list + detail (shops they own, last login, signup source), add an owner to a shop, remove one, send password reset, deactivate / reactivate login
+- [ ] `feat(api)`, `feat(web)`: shop actions: deactivate / reactivate (with reason), extend trial (Su ≤ 30 days), create shop + owner for assisted onboarding (invite email)
+- [ ] `feat(api)`, `feat(web)`: read-only impersonation: 30-minute token, banner "Viewing as <shop> (read-only)", one click to exit, audited start and end
+- [ ] `feat(api)`: admin audit log viewer (who, what, when, before / after, reason) with filters by actor, shop and action
+- [ ] `test(api)`: every `/admin/*` route rejects owner, manager, salesperson and accountant; support is refused on admin-only routes; RLS test that an admin read never leaks into a shop session
+
+Phase B: money (with Razorpay)
+- [ ] `feat(api)`, `feat(web)`: subscriptions: MRR trend, active / trialing / grace / expired, failed payments and dunning list, Razorpay ids with deep links, re-sync one subscription
+- [ ] `feat(api)`, `feat(web)`: comp free months, change plan, refund note (refund itself in Razorpay)
+- [ ] `feat(api)`, `feat(web)`: plans: price, GST, trial days, limits; changes apply to new subscriptions only
+- [ ] `feat(api)`, `feat(web)`: platform ledger (PlantBill port): Razorpay income auto-posted, manual entries for cash / offline deals, monthly totals, Excel export
+- [ ] `feat(api)`: Anylo's own GST invoices to shops (platform GSTIN), downloadable from the shop and from admin
+
+Phase C: keep the product healthy
+- [ ] `feat(api)`, `feat(web)`: GST rates: add / end-date rates (effective from / to), never edit a rate in place once bills use it; preview which shops are affected
+- [ ] `feat(api)`, `feat(web)`: feature flags: global, per plan, per shop (e.g. WhatsApp beta, AI beta), with who changed what
+- [ ] `feat(api)`, `feat(web)`: announcements / notifications: banner or in-app message to all shops, a state, a business type or one shop; schedule and expiry
+- [ ] `feat(api)`, `feat(web)`: crash reports from Android and web: grouped by error, app version, device; link to the shop
+- [ ] `feat(api)`, `feat(web)`: AI usage: tokens and cost per shop per month against the quota, top users, ability to raise one shop's quota
+- [ ] `feat(api)`, `feat(web)`: WhatsApp usage: messages sent per shop, failures, opt-outs (once WhatsApp ships)
+- [ ] `feat(api)`, `feat(web)`: system status: API / worker / DB health, backup age, queue length, error rate in the last hour
+
+Phase D: grow
+- [ ] `feat(api)`, `feat(web)`: customers directory (A only, PII): search across shops, masked by default, audited reveal and export
+- [ ] `feat(api)`, `feat(web)`: cohorts and funnel: signup → first item → first bill → day 7 active → paid, by month, source, state and business type
+- [ ] `feat(api)`, `feat(web)`: shop health score (bills per week, logins, days since last bill, payment status) with a "call these shops today" list for support
+- [ ] `feat(api)`, `feat(web)`: support notes and tags on shops and owners (e.g. "needs Malayalam help", "printer issue")
+- [ ] `feat(api)`: data requests: export a shop's full data, and delete a shop after the retention period, both admin-only and audited
+
+Done when: an admin logs in and, without asking an engineer, can see how Anylo is doing today, find any shop or owner in seconds, extend a trial, fix a login, see what a shop sees, and know which shops to call; every one of those actions is in the audit log.
 
 **Launch**
 - [ ] `feat(web)`: landing page, pricing, privacy, terms
