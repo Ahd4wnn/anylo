@@ -294,16 +294,22 @@ Principles
 - Shop owners' customers are PII: the directory is admin-only, every view and export is audited, phone numbers masked unless revealed with a reason.
 
 Phase A: see and help (first release, needed for launch)
-- [ ] `feat(api)`: platform role guard on `/admin/*` (A, Su) + admin-only permissions; RLS stays on, admin queries go through the platform predicate, never `privileged_session()` in handlers
-- [ ] `feat(web)`: admin shell: own layout, nav, global search, login redirects admin/support to `/admin`
-- [ ] `feat(api)`, `feat(web)`: overview: shops total / trialing / paying / expired / inactive, new signups (7 / 30 days), trial → paid conversion, MRR, churn, bills created today across Anylo, and a "needs attention" list (trial ending in 3 days with no bills, payment failed, no login in 14 days, crash spike)
-- [ ] `feat(api)`, `feat(web)`: shops list: name, city / state, business type, scheme, owner, plan status, days left, last bill, bills this month, staff count; filters by status, health and signup date
-- [ ] `feat(api)`, `feat(web)`: shop detail: profile + GSTIN, owners and staff (with last login), subscription timeline, usage (bills per day sparkline, items, customers), devices / app versions, notes from support, recent audit
-- [ ] `feat(api)`, `feat(web)`: owners: list + detail (shops they own, last login, signup source), add an owner to a shop, remove one, send password reset, deactivate / reactivate login
-- [ ] `feat(api)`, `feat(web)`: shop actions: deactivate / reactivate (with reason), extend trial (Su ≤ 30 days), create shop + owner for assisted onboarding (invite email)
-- [ ] `feat(api)`, `feat(web)`: read-only impersonation: 30-minute token, banner "Viewing as <shop> (read-only)", one click to exit, audited start and end
-- [ ] `feat(api)`: admin audit log viewer (who, what, when, before / after, reason) with filters by actor, shop and action
-- [ ] `test(api)`: every `/admin/*` route rejects owner, manager, salesperson and accountant; support is refused on admin-only routes; RLS test that an admin read never leaks into a shop session
+- [x] `feat(api)`: platform role guard on `/admin/*` (A, Su) + admin-only permissions; RLS stays on, admin queries go through the platform predicate, never `privileged_session()` in handlers
+- [x] `feat(web)`: admin shell: own layout, nav, global search, login redirects admin/support to `/admin`
+- [x] `feat(api)`, `feat(web)`: overview: shops total / trialing / paying / expired / inactive, new signups (7 / 30 days), trial → paid conversion, MRR, churn, bills created today across Anylo, and a "needs attention" list (trial ending in 3 days with no bills, payment failed, no login in 14 days, crash spike)
+- [x] `feat(api)`, `feat(web)`: shops list: name, city / state, business type, scheme, owner, plan status, days left, last bill, bills this month, staff count; filters by status, health and signup date
+- [x] `feat(api)`, `feat(web)`: shop detail: profile + GSTIN, owners and staff (with last login), subscription timeline, usage (bills per day sparkline, items, customers), devices / app versions, notes from support, recent audit
+- [x] `feat(api)`, `feat(web)`: owners: list + detail (shops they own, last login, signup source), add an owner to a shop, remove one, send password reset, deactivate / reactivate login
+- [ ] `feat(api)`, `feat(web)`: shop actions: deactivate / reactivate (with reason), extend trial (Su ≤ 30 days), create shop + owner for assisted onboarding (invite email) (switch off/on and extend trial done; assisted create shop + owner still open, needs email)
+- [x] `feat(api)`, `feat(web)`: read-only impersonation: 30-minute token, banner "Viewing as <shop> (read-only)", one click to exit, audited start and end
+- [x] `feat(api)`: admin audit log viewer (who, what, when, before / after, reason) with filters by actor, shop and action
+- [x] `test(api)`: every `/admin/*` route rejects owner, manager, salesperson and accountant; support is refused on admin-only routes; RLS test that an admin read never leaks into a shop session
+
+Notes (phase A as built):
+- Admin and support land on `/admin`; the shop app is off limits to them except through "View as shop" (30-minute read-only token, no refresh, writes refused with `impersonation.read_only`, start logged).
+- Switching a shop off is enforced on every request (`shop.inactive`); the owner can still log in and sees why. Switching a login off or resetting a password ends that person's sessions at once.
+- Owners "add / remove" and global search across invoices are not built; search covers shop name, phone, city, GSTIN and owner name, phone, email.
+- Overview MRR counts monthly plan prices of paying shops; trial → paid is over all trials ever ended (no status history yet).
 
 Phase B: money (with Razorpay)
 - [ ] `feat(api)`, `feat(web)`: subscriptions: MRR trend, active / trialing / grace / expired, failed payments and dunning list, Razorpay ids with deep links, re-sync one subscription
