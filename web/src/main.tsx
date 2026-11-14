@@ -9,7 +9,8 @@ import { HomePage } from "@/features/app/HomePage";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { ForceChangePage, ForgotPage, ResetPage } from "@/features/auth/PasswordPages";
 import { SignupPage } from "@/features/auth/SignupPage";
-import { useAuth } from "@/features/auth/store";
+import { isPlatform, useAuth } from "@/features/auth/store";
+import { AdminAudit, AdminOverview, AdminOwners, AdminShell, AdminShop, AdminShops } from "@/features/admin/AdminPages";
 import { OnboardingPage } from "@/features/onboarding/OnboardingPage";
 import { ItemsPage } from "@/features/items/ItemsPage";
 import { ProductEditor } from "@/features/items/ProductEditor";
@@ -37,7 +38,10 @@ function Gate({ need, children }: { need: "anonymous" | "ready"; children: React
   if (status !== need) return <Navigate to={need === "ready" ? "/login" : "/app"} replace />;
   if (need === "ready" && me) {
     if (me.user.must_change_password && path !== "/change-password") return <Navigate to="/change-password" replace />;
-    const mustOnboard = me.active_shop_id && !me.onboarding_completed && can("shop.settings");
+    // The platform team works in /admin; everyone else (and an admin viewing a shop) in the shop app.
+    const inAdmin = path.startsWith("/admin");
+    if (isPlatform(me) !== inAdmin && path !== "/change-password") return <Navigate to={isPlatform(me) ? "/admin" : "/app"} replace />;
+    const mustOnboard = !me.impersonating && me.active_shop_id && !me.onboarding_completed && can("shop.settings");
     if (mustOnboard && path !== "/welcome" && path !== "/change-password") return <Navigate to="/welcome" replace />;
   }
   return <>{children}</>;
@@ -79,6 +83,17 @@ const router = createBrowserRouter([
       { path: "purchases/:id", element: <PurchaseDetail /> },
       { path: "purchases/*", element: <PurchasingPage /> },
       { path: "settings/*", element: <SettingsPage /> },
+    ],
+  },
+  {
+    path: "/admin",
+    element: <Gate need="ready"><AdminShell /></Gate>,
+    children: [
+      { index: true, element: <AdminOverview /> },
+      { path: "shops", element: <AdminShops /> },
+      { path: "shops/:id", element: <AdminShop /> },
+      { path: "owners", element: <AdminOwners /> },
+      { path: "audit", element: <AdminAudit /> },
     ],
   },
   { path: "*", element: <Navigate to="/app" replace /> },

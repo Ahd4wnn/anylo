@@ -1,6 +1,6 @@
 import { BarChart3, ChevronDown, Home, LogOut, MessageCircle, Package, ReceiptText, Settings, ShoppingCart, Sparkles, Store, Truck, Users, Wallet } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "@/features/auth/store";
 import { Logo } from "@/ui/Logo";
 import { Toaster } from "@/ui/primitives";
@@ -62,8 +62,10 @@ function NavItem({ to, label, icon: Icon, end, compact }: (typeof NAV)[number] &
 }
 
 export function AppShell({ children }: { children?: ReactNode }) {
-  const { me, logout, can } = useAuth();
+  const { me, logout, can, exitViewAs } = useAuth();
+  const nav = useNavigate();
   const sub = me?.subscription;
+  const suspended = me && !me.shop_active && !me.impersonating;
   return (
     <div className="min-h-dvh bg-bg lg:grid lg:grid-cols-[256px_1fr]">
       <aside className="sticky top-0 hidden h-dvh flex-col border-r border-border bg-surface p-4 lg:flex">
@@ -108,12 +110,25 @@ export function AppShell({ children }: { children?: ReactNode }) {
             <LogOut className="h-5 w-5" />
           </button>
         </header>
-        {sub?.status === "trialing" && (
+        {me?.impersonating && (
+          <div className="flex flex-wrap items-center justify-center gap-3 border-b border-border bg-primary px-4 py-2 text-sm text-on-primary sm:px-6">
+            <span>Viewing <b>{me.shops.find((s) => s.id === me.active_shop_id)?.name ?? "this shop"}</b> as the owner · read-only</span>
+            <button onClick={() => void exitViewAs().then(() => nav(`/admin/shops/${me.active_shop_id}`))} className="rounded-md bg-on-primary/15 px-3 py-1 font-semibold hover:bg-on-primary/25">Back to admin</button>
+          </div>
+        )}
+        {sub?.status === "trialing" && !me?.impersonating && (
           <div className="border-b border-border bg-warning-soft px-4 py-2 text-center text-sm text-warning sm:px-6">
             Free trial: <span className="font-semibold">{sub.days_left} days left</span>. Then ₹599/month, GST included.
           </div>
         )}
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 sm:py-8">{children ?? <Outlet />}</main>
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
+          {suspended ? (
+            <div className="mx-auto max-w-md rounded-xl border border-border bg-surface p-6 text-center">
+              <h1 className="text-xl font-bold">This shop is switched off</h1>
+              <p className="mt-2 text-text-2">Your data is safe. Please contact Anylo support to switch it back on.</p>
+            </div>
+          ) : children ?? <Outlet />}
+        </main>
       </div>
       <nav className="fixed inset-x-0 bottom-0 z-20 flex border-t border-border bg-surface lg:hidden" aria-label="Main">
         {NAV.filter((n) => !["Reports", "Settings", "Purchases"].includes(n.label)).map((n) => <NavItem key={n.to} {...n} compact />)}

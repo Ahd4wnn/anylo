@@ -9,6 +9,8 @@ export interface Me {
   active_shop_id: string | null;
   subscription: { status: string; trial_ends_at: string; days_left: number | null; read_only: boolean } | null;
   permissions: string[];
+  impersonating: boolean;
+  shop_active: boolean;
 }
 
 interface Tokens { access_token: string }
@@ -24,7 +26,12 @@ interface AuthState {
   switchShop: (id: string) => Promise<void>;
   refreshMe: () => Promise<void>;
   acceptTokens: (accessToken: string) => Promise<void>;
+  /** Admin/support: look at one shop read-only with a short-lived token, then come back. */
+  viewAs: (accessToken: string, minutes: number) => Promise<void>;
+  exitViewAs: () => Promise<void>;
 }
+
+export const isPlatform = (me: Me | null) => !!me && ["admin", "support"].includes(me.user.role) && !me.impersonating;
 
 export const useAuth = create<AuthState>((set, get) => {
   const SHOP_KEY = "anylo.shop";
@@ -45,6 +52,7 @@ export const useAuth = create<AuthState>((set, get) => {
   };
   const clear = () => { queryClient.clear(); session.set(null); session.setShop(null); set({ me: null, status: "anonymous" }); };
   onRemoteLogout(clear);
+  let viewTimer: ReturnType<typeof setTimeout> | undefined;
 
   return {
     me: null,
@@ -84,6 +92,22 @@ export const useAuth = create<AuthState>((set, get) => {
     async acceptTokens(accessToken) {
       session.set(accessToken);
       await loadMe();
+    },
+    async viewAs(accessToken, minutes) {
+      queryClient.clear();
+      session.set(accessToken);
+      session.setShop(null);
+      set({ me: await api<Me>("/auth/me") }); // not loadMe: the admin's remembered shop stays untouched
+      clearTimeout(viewTimer);
+      viewTimer = setTimeout(() => void get().exitViewAs(), minutes * 60_000); // the token can't be refreshed
+    },
+    async exitViewAs() {
+      clearTimeout(viewTimer);
+      queryClient.clear();
+      session.setShop(null);
+      // The refresh cookie still belongs to the admin, so this brings their own session back.
+      if ((await restoreSession()) === "invalid") return clear();
+      set({ me: await api<Me>("/auth/me") });
     },
   };
 });
