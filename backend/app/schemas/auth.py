@@ -92,6 +92,8 @@ class MeOut(BaseModel):
     active_shop_id: UUID | None
     subscription: SubscriptionBrief | None
     permissions: list[str]
+    impersonating: bool = False
+    shop_active: bool = True
 
 
 class ForgotIn(BaseModel):

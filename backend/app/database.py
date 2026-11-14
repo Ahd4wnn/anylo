@@ -27,6 +27,7 @@ class Actor:
     user_id: UUID | None
     role: str
     shop_id: UUID | None
+    impersonating: bool = False  # admin/support viewing a shop read-only
 
 
 def _set_guc(db: Session, actor: Actor) -> None:

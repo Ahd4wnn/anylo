@@ -55,6 +55,22 @@ def create_access_token(
     return jwt.encode(claims, s.jwt_secret, algorithm="HS256")
 
 
+IMPERSONATION_MINUTES = 30
+
+
+def create_impersonation_token(*, user_id: UUID, version: int, shop_id: UUID) -> str:
+    """Read-only view of one shop for admin/support. No refresh: it simply ends after 30 minutes."""
+    now = datetime.now(UTC)
+    claims: dict[str, Any] = {
+        "sub": str(user_id),
+        "ver": version,
+        "imp": str(shop_id),
+        "iat": now,
+        "exp": now + timedelta(minutes=IMPERSONATION_MINUTES),
+    }
+    return jwt.encode(claims, get_settings().jwt_secret, algorithm="HS256")
+
+
 def decode_access_token(token: str) -> dict[str, Any]:
     """Raises jwt.PyJWTError on any invalid, expired or tampered token."""
     return jwt.decode(

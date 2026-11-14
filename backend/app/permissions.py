@@ -53,7 +53,10 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "subscription.pay": frozenset({O}),
     "shop.delete": frozenset({O, A}),
     # platform
-    "platform.shops": frozenset({A, SU}),
+    "platform.shops": frozenset(
+        {A, SU}
+    ),  # see shops/owners, extend trials (Su ≤ 30 days), switch off, reset logins, view as shop
+    "platform.audit": frozenset({A}),
     "platform.customers": frozenset({A}),
     "platform.config": frozenset({A}),
     "platform.ledger": frozenset({A}),

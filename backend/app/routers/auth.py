@@ -144,6 +144,14 @@ def me(actor: CurrentActor, db: DB) -> MeOut:
                 read_only=row.status in ("expired",) or (days is not None and days < 0),
             )
     onboarded = True
+    shop_active = True
+    if actor.shop_id:
+        shop_active = bool(
+            db.execute(
+                text("SELECT is_active AND deleted_at IS NULL FROM shops WHERE id = :s"),
+                {"s": actor.shop_id},
+            ).scalar()
+        )
     if actor.shop_id:
         onboarded = bool(
             db.execute(
@@ -160,6 +168,8 @@ def me(actor: CurrentActor, db: DB) -> MeOut:
         active_shop_id=actor.shop_id,
         subscription=sub,
         permissions=sorted(p for p, roles in PERMISSIONS.items() if actor.role in roles),
+        impersonating=actor.impersonating,
+        shop_active=shop_active,
     )
 
 
