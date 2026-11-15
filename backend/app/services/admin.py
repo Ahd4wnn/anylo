@@ -2,6 +2,8 @@
 
 Runs as role admin/support under RLS (the platform predicate), never through privileged_session()."""
 
+import csv
+import io
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -12,7 +14,7 @@ from app.database import Actor
 from app.errors import AppError
 from app.security import create_impersonation_token, hash_password
 from app.services import audit
-from app.services.auth import temp_password
+from app.services.auth import create_shop_owner, temp_password
 from app.services.sales import _q
 
 PAGE = 50
@@ -67,7 +69,32 @@ def overview(db: Session) -> dict[str, Any]:
         "SELECT count(*) FILTER (WHERE status IN ('active','past_due','grace')) AS won, count(*) AS ended"
         " FROM subscriptions WHERE trial_ends_at < now()",
     ).one()
+    people = _q(
+        db,
+        "SELECT count(*) FILTER (WHERE role IN ('manager','salesperson','accountant')) AS staff,"
+        " count(*) FILTER (WHERE role = 'owner') AS owners FROM users WHERE is_active",
+    ).one()
+    health = _q(
+        db,
+        "SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM invoices i WHERE i.shop_id = s.id"
+        "   AND i.issued_at >= now() - interval '7 days')) AS active_7d,"
+        " count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM shop_owners so WHERE so.shop_id = s.id)) AS no_owner"
+        " FROM shops s WHERE s.deleted_at IS NULL",
+    ).one()
+    trend = _q(
+        db,
+        "SELECT d::date AS day,"
+        " (SELECT count(*) FROM invoices i WHERE i.status = 'issued' AND (i.issued_at AT TIME ZONE 'Asia/Kolkata')::date = d::date) AS bills,"
+        " (SELECT count(*) FROM shops s WHERE (s.created_at AT TIME ZONE 'Asia/Kolkata')::date = d::date) AS new_shops"
+        " FROM generate_series((now() AT TIME ZONE 'Asia/Kolkata')::date - 29, (now() AT TIME ZONE 'Asia/Kolkata')::date, interval '1 day') d"
+        " ORDER BY 1",
+    ).mappings()
     return dict(c._mapping) | {
+        "staff": people.staff,
+        "owners": people.owners,
+        "active_7d": health.active_7d,
+        "no_owner": health.no_owner,
+        "trend": [dict(r) for r in trend],
         "bills_today": bills.today,
         "bills_30d": bills.last_30d,
         "trial_conversion_pct": round(100 * conv.won / conv.ended, 1) if conv.ended else None,
@@ -205,9 +232,7 @@ def shop(db: Session, sid: UUID) -> dict[str, Any]:
             db,
             "SELECT (SELECT count(*) FROM products WHERE shop_id = :i AND deleted_at IS NULL) AS items,"
             " (SELECT count(*) FROM customers WHERE shop_id = :i) AS customers,"
-            " (SELECT count(*) FROM invoices WHERE shop_id = :i AND status = 'issued') AS bills_total,"
-            " (SELECT coalesce(sum(grand_total), 0) FROM invoices WHERE shop_id = :i AND status = 'issued'"
-            "   AND issued_at >= now() - interval '30 days') AS sales_30d",
+            " (SELECT count(*) FROM invoices WHERE shop_id = :i AND status = 'issued') AS bills_total",
             i=sid,
         )
         .mappings()
@@ -415,3 +440,286 @@ def audit_log(
         ).mappings()
     ]
     return {"items": items, "page": page, "page_size": PAGE}
+
+
+# --- free access (lifetime or N months) ---
+
+
+def grant_access(
+    db: Session, actor: Actor, sid: UUID, months: int | None, reason: str
+) -> dict[str, Any]:
+    """Free use of Anylo: for N months, or for life (months=None)."""
+    before = _q(
+        db, "SELECT status, comped_until FROM subscriptions WHERE shop_id = :i", i=sid
+    ).first()
+    if not before:
+        raise AppError("admin.shop_not_found", "This shop was not found.", 404)
+    _q(
+        db,
+        "UPDATE subscriptions SET status = 'comped', comped_until = CASE WHEN CAST(:m AS int) IS NULL THEN NULL"
+        " ELSE greatest(coalesce(comped_until, now()), now()) + make_interval(months => CAST(:m AS int)) END"
+        " WHERE shop_id = :i",
+        m=months,
+        i=sid,
+    )
+    _log(
+        db,
+        actor,
+        sid,
+        "subscription",
+        sid,
+        "grant_access",
+        {"status": before.status, "comped_until": before.comped_until},
+        {"months": months or "lifetime", "reason": reason},
+    )
+    return shop(db, sid)
+
+
+def revoke_access(db: Session, actor: Actor, sid: UUID, reason: str) -> dict[str, Any]:
+    r = _q(
+        db,
+        "UPDATE subscriptions SET status = CASE WHEN trial_ends_at > now() THEN 'trialing' ELSE 'expired' END,"
+        " comped_until = NULL WHERE shop_id = :i AND status = 'comped' RETURNING status",
+        i=sid,
+    ).first()
+    if not r:
+        raise AppError("admin.not_comped", "This shop doesn't have free access.", 409)
+    _log(
+        db,
+        actor,
+        sid,
+        "subscription",
+        sid,
+        "revoke_access",
+        None,
+        {"now": r.status, "reason": reason},
+    )
+    return shop(db, sid)
+
+
+# --- create / edit / delete shops ---
+
+
+def create_shop(db: Session, actor: Actor, data: Any) -> dict[str, Any]:
+    """Assisted onboarding: the admin sets the shop up and reads out a one-time password."""
+    pw = temp_password()
+    user = create_shop_owner(
+        db,
+        shop_name=data.shop_name,
+        owner_name=data.owner_name,
+        phone=data.phone,
+        email=str(data.email),
+        business_type=data.business_type,
+        state_code=data.state_code,
+        password=pw,
+        must_change=True,
+    )
+    sid = _q(db, "SELECT shop_id FROM shop_owners WHERE owner_id = :o", o=user.id).scalar_one()
+    _log(
+        db, actor, sid, "shop", sid, "create", None, {"name": data.shop_name, "reason": data.reason}
+    )
+    return {"shop_id": sid, "login": str(data.email), "phone": data.phone, "temporary_password": pw}
+
+
+SHOP_FIELDS = (
+    "name",
+    "business_type",
+    "phone",
+    "email",
+    "address_line1",
+    "address_line2",
+    "city",
+    "pincode",
+)
+
+
+def update_shop(
+    db: Session, actor: Actor, sid: UUID, changes: dict[str, Any], reason: str
+) -> dict[str, Any]:
+    changes = {k: v for k, v in changes.items() if k in SHOP_FIELDS}
+    before = (
+        _q(
+            db,
+            f"SELECT {', '.join(SHOP_FIELDS)} FROM shops WHERE id = :i AND deleted_at IS NULL",
+            i=sid,
+        )
+        .mappings()
+        .first()
+    )
+    if not before:
+        raise AppError("admin.shop_not_found", "This shop was not found.", 404)
+    if changes:
+        sets = ", ".join(f"{k} = :{k}" for k in changes)
+        _q(db, f"UPDATE shops SET {sets} WHERE id = :i", i=sid, **changes)
+    _log(
+        db,
+        actor,
+        sid,
+        "shop",
+        sid,
+        "edit",
+        {k: before[k] for k in changes},
+        {**changes, "reason": reason},
+    )
+    return shop(db, sid)
+
+
+def delete_shop(db: Session, actor: Actor, sid: UUID, reason: str) -> None:
+    """Soft delete: hidden everywhere and switched off; rows stay for the legal retention period."""
+    r = _q(
+        db,
+        "UPDATE shops SET deleted_at = now(), is_active = false WHERE id = :i AND deleted_at IS NULL RETURNING name",
+        i=sid,
+    ).first()
+    if not r:
+        raise AppError("admin.shop_not_found", "This shop was not found.", 404)
+    _log(db, actor, sid, "shop", sid, "delete", {"name": r.name}, {"reason": reason})
+
+
+# --- owners on a shop ---
+
+
+def create_owner(
+    db: Session, actor: Actor, full_name: str, email: str, phone: str | None, reason: str
+) -> dict[str, Any]:
+    taken = _q(
+        db,
+        "SELECT 1 FROM users WHERE email = :e OR (CAST(:p AS text) IS NOT NULL AND phone = :p)",
+        e=email,
+        p=phone,
+    ).first()
+    if taken:
+        raise AppError(
+            "auth.account_exists", "An account with this email or mobile already exists.", 409
+        )
+    pw = temp_password()
+    uid = _q(
+        db,
+        "INSERT INTO users (email, phone, full_name, password_hash, role, must_change_password)"
+        " VALUES (:e, :p, :n, :h, 'owner', true) RETURNING id",
+        e=email,
+        p=phone,
+        n=full_name.strip(),
+        h=hash_password(pw),
+    ).scalar_one()
+    _log(db, actor, None, "user", uid, "create_owner", None, {"email": email, "reason": reason})
+    return {"id": uid, "login": email, "temporary_password": pw}
+
+
+def link_owner(db: Session, actor: Actor, sid: UUID, login: str, reason: str) -> dict[str, Any]:
+    v = login.strip().lower()
+    field = "phone" if v.isdigit() else "email"
+    u = _q(db, f"SELECT id, role FROM users WHERE {field} = :v", v=v).first()
+    if not u or u.role != "owner":
+        raise AppError(
+            "admin.owner_not_found",
+            "No owner login with that email or mobile. Create the owner first.",
+            404,
+        )
+    _q(
+        db,
+        "INSERT INTO shop_owners (shop_id, owner_id) VALUES (:s, :o) ON CONFLICT DO NOTHING",
+        s=sid,
+        o=u.id,
+    )
+    _log(db, actor, sid, "shop", sid, "add_owner", None, {"owner": login, "reason": reason})
+    return shop(db, sid)
+
+
+def unlink_owner(
+    db: Session, actor: Actor, sid: UUID, owner_id: UUID, reason: str
+) -> dict[str, Any]:
+    n = _q(db, "SELECT count(*) FROM shop_owners WHERE shop_id = :s", s=sid).scalar_one()
+    if n <= 1:
+        raise AppError(
+            "admin.last_owner", "A shop needs at least one owner. Add another owner first.", 409
+        )
+    gone = _q(
+        db,
+        "DELETE FROM shop_owners WHERE shop_id = :s AND owner_id = :o RETURNING owner_id",
+        s=sid,
+        o=owner_id,
+    ).first()
+    if not gone:
+        raise AppError("admin.owner_not_found", "That owner isn't on this shop.", 404)
+    _log(
+        db, actor, sid, "shop", sid, "remove_owner", {"owner_id": str(owner_id)}, {"reason": reason}
+    )
+    return shop(db, sid)
+
+
+# --- directories ---
+
+
+def staff(db: Session, q: str | None, page: int) -> dict[str, Any]:
+    where, p = ["u.role IN ('manager','salesperson','accountant')"], _paging(page)
+    if q and q.strip():
+        p["like"] = f"%{q.strip()}%"
+        where.append(
+            "(u.full_name ILIKE :like OR u.email ILIKE :like OR u.phone ILIKE :like OR s.name ILIKE :like)"
+        )
+    cond = " AND ".join(where)
+    total = _q(
+        db, f"SELECT count(*) FROM users u LEFT JOIN shops s ON s.id = u.shop_id WHERE {cond}", **p
+    ).scalar()
+    items = [
+        dict(r)
+        for r in _q(
+            db,
+            "SELECT u.id, u.full_name, u.email, u.phone, u.role, u.is_active, u.last_login_at, u.created_at,"
+            " s.id AS shop_id, s.name AS shop_name,"
+            " (SELECT count(*) FROM invoices i WHERE i.created_by = u.id) AS bills,"
+            " (SELECT max(issued_at) FROM invoices i WHERE i.created_by = u.id) AS last_bill_at"
+            f" FROM users u LEFT JOIN shops s ON s.id = u.shop_id WHERE {cond}"
+            " ORDER BY u.created_at DESC LIMIT :lim OFFSET :off",
+            **p,
+        ).mappings()
+    ]
+    return {"items": items, "total": total, "page": page, "page_size": PAGE}
+
+
+def _mask(phone: str | None) -> str | None:
+    return f"{phone[:2]}******{phone[-2:]}" if phone and len(phone) >= 6 else phone
+
+
+def customers(db: Session, q: str | None, page: int) -> dict[str, Any]:
+    """Every shop's customers (PII, admin only). Phones are masked here; the full list is an audited export."""
+    where, p = ["true"], _paging(page)
+    if q and q.strip():
+        p["like"] = f"%{q.strip()}%"
+        where.append(
+            "(c.name ILIKE :like OR c.phone ILIKE :like OR c.gstin ILIKE :like OR s.name ILIKE :like)"
+        )
+    cond = " AND ".join(where)
+    total = _q(
+        db, f"SELECT count(*) FROM customers c JOIN shops s ON s.id = c.shop_id WHERE {cond}", **p
+    ).scalar()
+    rows = [
+        dict(r)
+        for r in _q(
+            db,
+            "SELECT c.id, c.name, c.phone, c.gstin, c.created_at, s.id AS shop_id, s.name AS shop_name,"
+            " (SELECT count(*) FROM invoices i WHERE i.customer_id = c.id AND i.status = 'issued') AS bills"
+            f" FROM customers c JOIN shops s ON s.id = c.shop_id WHERE {cond}"
+            " ORDER BY c.created_at DESC LIMIT :lim OFFSET :off",
+            **p,
+        ).mappings()
+    ]
+    for r in rows:
+        r["phone"] = _mask(r["phone"])
+    return {"items": rows, "total": total, "page": page, "page_size": PAGE}
+
+
+def customers_csv(db: Session, actor: Actor, reason: str) -> str:
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["shop", "name", "phone", "gstin", "bills", "added_on"])
+    for r in _q(
+        db,
+        "SELECT s.name AS shop, c.name, c.phone, c.gstin, c.created_at,"
+        " (SELECT count(*) FROM invoices i WHERE i.customer_id = c.id AND i.status = 'issued') AS bills"
+        " FROM customers c JOIN shops s ON s.id = c.shop_id ORDER BY s.name, c.name",
+    ):
+        w.writerow([r.shop, r.name, r.phone, r.gstin or "", r.bills, r.created_at.date()])
+    _log(db, actor, None, "customers", "all", "export", None, {"reason": reason})
+    return out.getvalue()

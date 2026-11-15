@@ -128,7 +128,9 @@ def me(actor: CurrentActor, db: DB) -> MeOut:
     sub = None
     if actor.shop_id:
         row = db.execute(
-            text("SELECT status, trial_ends_at FROM subscriptions WHERE shop_id = :s"),
+            text(
+                "SELECT status, trial_ends_at, comped_until FROM subscriptions WHERE shop_id = :s"
+            ),
             {"s": actor.shop_id},
         ).first()
         if row:
@@ -141,7 +143,15 @@ def me(actor: CurrentActor, db: DB) -> MeOut:
                 status=row.status,
                 trial_ends_at=row.trial_ends_at,
                 days_left=max(days, 0) if days is not None else None,
-                read_only=row.status in ("expired",) or (days is not None and days < 0),
+                comped_until=row.comped_until,
+                # Free access (status comped) never runs out when comped_until is empty: lifetime.
+                read_only=row.status in ("expired",)
+                or (days is not None and days < 0)
+                or (
+                    row.status == "comped"
+                    and row.comped_until is not None
+                    and row.comped_until < datetime.now(UTC)
+                ),
             )
     onboarded = True
     shop_active = True

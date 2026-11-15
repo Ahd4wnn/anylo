@@ -13,6 +13,7 @@ from app.routers import (
     auth,
     catalogue,
     finance,
+    inbox,
     meta,
     money,
     people,
@@ -56,6 +57,7 @@ def create_app() -> FastAPI:
     app.include_router(purchasing.router)
     app.include_router(finance.router)
     app.include_router(admin.router)
+    app.include_router(inbox.router)
     if settings.env == "dev":  # production: nginx serves /media
         Path(settings.media_root).mkdir(parents=True, exist_ok=True)
         app.mount("/media", StaticFiles(directory=settings.media_root), name="media")

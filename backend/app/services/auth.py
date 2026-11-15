@@ -60,11 +60,20 @@ def _issue(
     return IssuedTokens(access, refresh, s.access_token_minutes * 60)
 
 
-def signup(db: Session, data: SignupIn) -> IssuedTokens:
-    """Creates shop + tax profile + owner + trial subscription in one transaction. db is privileged."""
-    taken = _q(
-        db, "SELECT 1 FROM users WHERE email = :e OR phone = :p", e=data.email, p=data.phone
-    ).first()
+def create_shop_owner(
+    db: Session,
+    *,
+    shop_name: str,
+    owner_name: str,
+    phone: str,
+    email: str,
+    business_type: str,
+    state_code: str,
+    password: str,
+    must_change: bool = False,
+) -> Any:
+    """Shop + tax profile + owner + trial subscription. Used by signup and by admin-assisted onboarding."""
+    taken = _q(db, "SELECT 1 FROM users WHERE email = :e OR phone = :p", e=email, p=phone).first()
     if taken:
         raise AppError(
             "auth.account_exists", "An account with this email or mobile already exists.", 409
@@ -74,21 +83,22 @@ def signup(db: Session, data: SignupIn) -> IssuedTokens:
         db,
         "INSERT INTO shops (name, business_type, phone, email, state_code) VALUES (:n, :b, :p, :e, :s)"
         " RETURNING id",
-        n=data.shop_name,
-        b=data.business_type,
-        p=data.phone,
-        e=data.email,
-        s=data.state_code,
+        n=shop_name,
+        b=business_type,
+        p=phone,
+        e=email,
+        s=state_code,
     ).scalar_one()
     _q(db, "INSERT INTO shop_tax_profiles (shop_id) VALUES (:s)", s=shop_id)
     user = _q(
         db,
-        "INSERT INTO users (email, phone, full_name, password_hash, role)"
-        " VALUES (:e, :p, :n, :h, 'owner') RETURNING id, role, shop_id, token_version",
-        e=data.email,
-        p=data.phone,
-        n=data.owner_name,
-        h=hash_password(data.password),
+        "INSERT INTO users (email, phone, full_name, password_hash, role, must_change_password)"
+        " VALUES (:e, :p, :n, :h, 'owner', :mc) RETURNING id, role, shop_id, token_version",
+        e=email,
+        p=phone,
+        n=owner_name,
+        h=hash_password(password),
+        mc=must_change,
     ).one()
     _q(db, "INSERT INTO shop_owners (shop_id, owner_id) VALUES (:s, :o)", s=shop_id, o=user.id)
     _q(
@@ -97,6 +107,21 @@ def signup(db: Session, data: SignupIn) -> IssuedTokens:
         " SELECT :s, id, now() + make_interval(days => :d) FROM plans WHERE code = 'standard_monthly'",
         s=shop_id,
         d=get_settings().trial_days,
+    )
+    return user
+
+
+def signup(db: Session, data: SignupIn) -> IssuedTokens:
+    """Creates shop + tax profile + owner + trial subscription in one transaction. db is privileged."""
+    user = create_shop_owner(
+        db,
+        shop_name=data.shop_name,
+        owner_name=data.owner_name,
+        phone=data.phone,
+        email=str(data.email),
+        business_type=data.business_type,
+        state_code=data.state_code,
+        password=data.password,
     )
     return _issue(db, user, platform=data.platform, device=None)
 

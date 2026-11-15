@@ -73,6 +73,7 @@ class SubscriptionBrief(BaseModel):
     trial_ends_at: datetime
     days_left: int | None
     read_only: bool
+    comped_until: datetime | None = None
 
 
 class UserOut(BaseModel):
