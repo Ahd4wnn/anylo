@@ -4,6 +4,7 @@ import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "@/features/auth/store";
 import { Logo } from "@/ui/Logo";
 import { Toaster } from "@/ui/primitives";
+import { NotificationBell } from "./NotificationBell";
 
 const NAV = [
   { to: "/app", label: "Home", icon: Home, end: true },
@@ -100,7 +101,8 @@ export function AppShell({ children }: { children?: ReactNode }) {
         <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-border bg-surface/90 px-4 backdrop-blur sm:px-6">
           <span className="lg:hidden"><Logo size={28} /></span>
           <ShopSwitcher />
-          <NavLink to="/app/reports" className="ml-auto grid h-10 w-10 place-items-center rounded-lg text-text-2 hover:bg-surface-2 lg:hidden" aria-label="Reports">
+          <span className="ml-auto"><NotificationBell /></span>
+          <NavLink to="/app/reports" className="grid h-10 w-10 place-items-center rounded-lg text-text-2 hover:bg-surface-2 lg:hidden" aria-label="Reports">
             <BarChart3 className="h-5 w-5" />
           </NavLink>
           <NavLink to="/app/settings" className="grid h-10 w-10 place-items-center rounded-lg text-text-2 hover:bg-surface-2 lg:hidden" aria-label="Settings">

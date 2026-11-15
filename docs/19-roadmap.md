@@ -305,30 +305,35 @@ Phase A: see and help (first release, needed for launch)
 - [x] `feat(api)`: admin audit log viewer (who, what, when, before / after, reason) with filters by actor, shop and action
 - [x] `test(api)`: every `/admin/*` route rejects owner, manager, salesperson and accountant; support is refused on admin-only routes; RLS test that an admin read never leaks into a shop session
 
+Notes (PlantBill parity, Nov 2026):
+- Like PlantBill, the admin sees a shop's usage (bill counts, items, people, devices), never its money: the shop page no longer shows sales in rupees.
+- New: create shop + owner with a one-time password (assisted onboarding), edit shop details, soft delete (admin only), create owners, add / remove owners on a shop (never the last one), staff directory, Dofida's own sales & expenses.
+- Free access: status `comped`, `comped_until` empty = lifetime. Admin only (support can extend trials, not give Anylo away).
+
 Notes (phase A as built):
 - Admin and support land on `/admin`; the shop app is off limits to them except through "View as shop" (30-minute read-only token, no refresh, writes refused with `impersonation.read_only`, start logged).
 - Switching a shop off is enforced on every request (`shop.inactive`); the owner can still log in and sees why. Switching a login off or resetting a password ends that person's sessions at once.
-- Owners "add / remove" and global search across invoices are not built; search covers shop name, phone, city, GSTIN and owner name, phone, email.
+- Global search across invoices is not built; search covers shop name, phone, city, GSTIN and owner name, phone, email.
 - Overview MRR counts monthly plan prices of paying shops; trial → paid is over all trials ever ended (no status history yet).
 
 Phase B: money (with Razorpay)
 - [ ] `feat(api)`, `feat(web)`: subscriptions: MRR trend, active / trialing / grace / expired, failed payments and dunning list, Razorpay ids with deep links, re-sync one subscription
-- [ ] `feat(api)`, `feat(web)`: comp free months, change plan, refund note (refund itself in Razorpay)
+- [x] `feat(api)`, `feat(web)`: comp free months, change plan, refund note (refund itself in Razorpay) (free access for N months or lifetime done; plan change waits for Razorpay)
 - [ ] `feat(api)`, `feat(web)`: plans: price, GST, trial days, limits; changes apply to new subscriptions only
-- [ ] `feat(api)`, `feat(web)`: platform ledger (PlantBill port): Razorpay income auto-posted, manual entries for cash / offline deals, monthly totals, Excel export
+- [x] `feat(api)`, `feat(web)`: platform ledger (PlantBill port): Razorpay income auto-posted, manual entries for cash / offline deals, monthly totals, Excel export (sales with cash/UPI/due + collect, expenses, trash/restore, summary; Excel export still open)
 - [ ] `feat(api)`: Anylo's own GST invoices to shops (platform GSTIN), downloadable from the shop and from admin
 
 Phase C: keep the product healthy
 - [ ] `feat(api)`, `feat(web)`: GST rates: add / end-date rates (effective from / to), never edit a rate in place once bills use it; preview which shops are affected
 - [ ] `feat(api)`, `feat(web)`: feature flags: global, per plan, per shop (e.g. WhatsApp beta, AI beta), with who changed what
-- [ ] `feat(api)`, `feat(web)`: announcements / notifications: banner or in-app message to all shops, a state, a business type or one shop; schedule and expiry
-- [ ] `feat(api)`, `feat(web)`: crash reports from Android and web: grouped by error, app version, device; link to the shop
+- [x] `feat(api)`, `feat(web)`: announcements / notifications: banner or in-app message to all shops, a state, a business type or one shop; schedule and expiry (all shops or chosen shops, optional link and expiry, read counts, take back; web bell + Android Home; state/business-type targeting and scheduling still open)
+- [x] `feat(api)`, `feat(web)`: crash reports from Android and web: grouped by error, app version, device; link to the shop (Android self-hosted: saved on crash, sent next launch; grouped by first stack line; web errors still open)
 - [ ] `feat(api)`, `feat(web)`: AI usage: tokens and cost per shop per month against the quota, top users, ability to raise one shop's quota
 - [ ] `feat(api)`, `feat(web)`: WhatsApp usage: messages sent per shop, failures, opt-outs (once WhatsApp ships)
 - [ ] `feat(api)`, `feat(web)`: system status: API / worker / DB health, backup age, queue length, error rate in the last hour
 
 Phase D: grow
-- [ ] `feat(api)`, `feat(web)`: customers directory (A only, PII): search across shops, masked by default, audited reveal and export
+- [x] `feat(api)`, `feat(web)`: customers directory (A only, PII): search across shops, masked by default, audited reveal and export (masked list, audited full CSV export)
 - [ ] `feat(api)`, `feat(web)`: cohorts and funnel: signup → first item → first bill → day 7 active → paid, by month, source, state and business type
 - [ ] `feat(api)`, `feat(web)`: shop health score (bills per week, logins, days since last bill, payment status) with a "call these shops today" list for support
 - [ ] `feat(api)`, `feat(web)`: support notes and tags on shops and owners (e.g. "needs Malayalam help", "printer issue")

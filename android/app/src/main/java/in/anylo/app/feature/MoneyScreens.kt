@@ -93,6 +93,7 @@ fun HomeHub(app: AppState, me: Me) {
     var pending by remember { mutableIntStateOf(0) }
     var dash by remember { mutableStateOf<`in`.anylo.app.core.DashboardDto?>(null) }
     var goals by remember { mutableStateOf(emptyList<`in`.anylo.app.core.GoalDto>()) }
+    var notes by remember { mutableStateOf(emptyList<`in`.anylo.app.core.NoteDto>()) }
     LaunchedEffect(open, me.activeShopId) {
         if (open != null || me.activeShopId == null) return@LaunchedEffect
         val today = LocalDate.now().toString()
@@ -100,6 +101,7 @@ fun HomeHub(app: AppState, me: Me) {
         if (app.can("cash.view_today")) runCatching { cash = app.session.money.cashToday() }
         if (app.can("approval.decide")) runCatching { pending = app.session.money.approvals().size }
         if (app.can("report.view")) runCatching { dash = app.session.reports.dashboard(today, today) }
+        runCatching { notes = app.session.inbox.inbox().items.filter { !it.read } }
         runCatching { goals = app.session.reports.goals().filter { it.daysLeft > 0 || it.status == "achieved" }.take(3) }
     }
     when (open) {
@@ -124,6 +126,15 @@ fun HomeHub(app: AppState, me: Me) {
         }
         Text(me.shops.firstOrNull { it.id == me.activeShopId }?.name.orEmpty(), color = Anylo.colors.text2)
         Text("Welcome, ${me.user.fullName.substringBefore(' ')}", style = MaterialTheme.typography.headlineMedium)
+        notes.forEach { n ->
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Anylo.colors.primarySoft).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("From Anylo", color = Anylo.colors.text2, style = MaterialTheme.typography.labelMedium)
+                Text(n.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                if (n.body.isNotBlank()) Text(n.body, color = Anylo.colors.text2)
+                Text("Got it", color = Anylo.colors.primary, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { scope.launch { runCatching { app.session.inbox.readAll() }; notes = emptyList() } }.padding(vertical = 6.dp))
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Stat("Today's sales", sales?.first?.let(::rs) ?: "…", Modifier.weight(1f))
             Stat("Bills today", sales?.second?.toString() ?: "…", Modifier.weight(1f))

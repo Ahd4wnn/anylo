@@ -132,7 +132,7 @@ def attention(db: Session) -> list[dict[str, Any]]:
 
 SHOP_LIST = """
   SELECT s.id, s.name, s.business_type, s.city, st.name AS state, s.is_active, s.created_at,
-    t.gst_scheme, t.gstin, sub.status AS subscription, sub.trial_ends_at,
+    t.gst_scheme, t.gstin, sub.status AS subscription, sub.trial_ends_at, sub.comped_until,
     o.id AS owner_id, o.full_name AS owner_name, o.phone AS owner_phone, o.email AS owner_email, o.last_login_at,
     (SELECT max(issued_at) FROM invoices i WHERE i.shop_id = s.id) AS last_bill_at,
     (SELECT count(*) FROM invoices i WHERE i.shop_id = s.id AND i.issued_at >= now() - interval '30 days') AS bills_30d,
@@ -149,6 +149,7 @@ STATUS_FILTER = {
     "paying": "sub.status IN ('active','past_due','grace')",
     "expired": "sub.status IN ('expired','cancelled')",
     "switched_off": "NOT s.is_active",
+    "free": "sub.status = 'comped'",
 }
 
 

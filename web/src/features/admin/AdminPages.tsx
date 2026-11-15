@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Eye, Gauge, KeyRound, LogOut, Power, ScrollText, Search, Store, TimerReset, Users } from "lucide-react";
+import { Bell, Bug, ChevronLeft, ChevronRight, Contact, Eye, Gauge, Gift, KeyRound, LogOut, Pencil, Plus, Power, ScrollText, Search, Store, TimerReset, Trash2, UserCog, UserMinus, UserPlus, Users, Wallet } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "@/api/client";
@@ -17,10 +17,11 @@ interface Overview {
   shops: number; switched_off: number; trialing: number; paying: number; expired: number; comped: number;
   signups_7d: number; signups_30d: number; mrr: string; bills_today: number; bills_30d: number;
   trial_conversion_pct: number | null; attention: Attention[];
+  staff: number; owners: number; active_7d: number; no_owner: number; trend: { day: string; bills: number; new_shops: number }[];
 }
 interface ShopRow {
   id: string; name: string; business_type: string; city: string | null; state: string; is_active: boolean; created_at: string;
-  gst_scheme: string | null; gstin: string | null; subscription: string | null; trial_ends_at: string | null;
+  gst_scheme: string | null; gstin: string | null; subscription: string | null; trial_ends_at: string | null; comped_until: string | null;
   owner_id: string | null; owner_name: string | null; owner_phone: string | null; owner_email: string | null; last_login_at: string | null;
   last_bill_at: string | null; bills_30d: number; staff: number;
 }
@@ -29,9 +30,9 @@ interface AuditRow { id: number; at: string; shop_id: string | null; shop_name: 
 interface ShopDetail extends ShopRow {
   profile: { phone: string | null; email: string | null; address_line1: string | null; address_line2: string | null; pincode: string | null; onboarding_completed_at: string | null };
   people: Person[];
-  subscription_detail: { status: string; trial_ends_at: string; current_period_end: string | null; plan: string; price: string; razorpay_subscription_id: string | null } | null;
+  subscription_detail: { status: string; trial_ends_at: string; current_period_end: string | null; comped_until: string | null; plan: string; price: string; razorpay_subscription_id: string | null } | null;
   bills_by_day: { day: string; bills: number }[];
-  usage: { items: number; customers: number; bills_total: number; sales_30d: string };
+  usage: { items: number; customers: number; bills_total: number };
   devices: { platform: string | null; device_label: string | null; last_used_at: string }[];
   audit: AuditRow[];
 }
@@ -57,8 +58,9 @@ const REASON: Record<Reason, string> = {
   never_billed: "Signed up, never billed", gone_quiet: "No bills in 14 days",
 };
 
-function SubBadge({ status, trialEnds }: { status: string | null; trialEnds?: string | null }) {
+function SubBadge({ status, trialEnds, compedUntil }: { status: string | null; trialEnds?: string | null; compedUntil?: string | null }) {
   if (!status) return <Badge>None</Badge>;
+  if (status === "comped") return <Badge tone="success">Free · {compedUntil ? `till ${date(compedUntil)}` : "lifetime"}</Badge>;
   const s = SUB[status] ?? { label: status, tone: "neutral" as const };
   const left = status === "trialing" ? daysLeft(trialEnds ?? null) : null;
   return <Badge tone={s.tone}>{s.label}{left !== null && ` · ${Math.max(left, 0)}d left`}</Badge>;
@@ -69,7 +71,12 @@ function SubBadge({ status, trialEnds }: { status: string | null; trialEnds?: st
 const NAV = [
   { to: "/admin", label: "Overview", icon: Gauge, end: true },
   { to: "/admin/shops", label: "Shops", icon: Store },
+  { to: "/admin/ledger", label: "Sales & expenses", icon: Wallet, perm: "platform.ledger" },
   { to: "/admin/owners", label: "Owners", icon: Users },
+  { to: "/admin/staff", label: "Staff", icon: UserCog },
+  { to: "/admin/customers", label: "Customers", icon: Contact, perm: "platform.customers" },
+  { to: "/admin/notifications", label: "Notifications", icon: Bell },
+  { to: "/admin/crashes", label: "Crashes", icon: Bug },
   { to: "/admin/audit", label: "Audit log", icon: ScrollText, perm: "platform.audit" },
 ];
 
@@ -145,6 +152,15 @@ export function AdminOverview() {
             <Tile label="Bills today" value={o.bills_today.toLocaleString("en-IN")} sub={`${o.bills_30d.toLocaleString("en-IN")} in 30 days`} />
             <Tile label="Expired" value={o.expired} to="/admin/shops?status=expired" />
           </div>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Tile label="Billed this week" value={`${o.active_7d}/${o.shops}`} sub="shops using Anylo" />
+            <Tile label="Free access" value={o.comped} to="/admin/shops?status=free" />
+            <Tile label="Team" value={o.staff} sub={`${o.owners} owners`} to="/admin/staff" />
+            <Tile label="Without owner" value={o.no_owner} sub={o.no_owner ? "fix these" : "all good"} />
+          </div>
+          <Section title="Daily activity" description="Bills made across Anylo, and new shops, over 30 days.">
+            <TrendChart days={o.trend} />
+          </Section>
           <Section title="Needs attention" description="Shops to call or check on, most urgent first.">
             {o.attention.length === 0 ? <p className="text-text-2">Nothing needs attention right now.</p> : (
               <ul className="divide-y divide-border">
@@ -163,6 +179,27 @@ export function AdminOverview() {
         </div>
       )}
     </>
+  );
+}
+
+function TrendChart({ days }: { days: { day: string; bills: number; new_shops: number }[] }) {
+  const max = Math.max(1, ...days.map((d) => d.bills));
+  return (
+    <div>
+      <div className="flex h-32 items-end gap-[3px]" role="img" aria-label={`Bills per day across Anylo for 30 days, most ${max}`}>
+        {days.map((d) => (
+          <div key={d.day} className="relative flex h-full flex-1 flex-col justify-end" title={`${date(d.day)}: ${d.bills} bills, ${d.new_shops} new shops`}>
+            {d.new_shops > 0 && <span className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-success" aria-hidden />}
+            <div className="rounded-t bg-primary/80" style={{ height: `${Math.max(d.bills ? 4 : 1, (d.bills / max) * 100)}%`, opacity: d.bills ? 1 : 0.25 }} />
+          </div>
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-text-2">
+        <span>{date(days[0]?.day)}</span>
+        <span className="flex items-center gap-3"><span className="flex items-center gap-1"><span className="h-2 w-3 rounded-sm bg-primary/80" />Bills</span><span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-success" />New shop</span></span>
+        <span>Today</span>
+      </div>
+    </div>
   );
 }
 
@@ -196,13 +233,14 @@ function Pager({ page, total, size, onPage }: { page: number; total: number; siz
   );
 }
 
-const FILTERS = [["", "All"], ["trialing", "On trial"], ["paying", "Paying"], ["expired", "Expired"], ["switched_off", "Switched off"]] as const;
+const FILTERS = [["", "All"], ["trialing", "On trial"], ["paying", "Paying"], ["free", "Free access"], ["expired", "Expired"], ["switched_off", "Switched off"]] as const;
 
 export function AdminShops() {
   const [params, setParams] = useSearchParams();
   const status = params.get("status") ?? "";
   const [q, setQ] = useState(params.get("q") ?? "");
   const [page, setPage] = useState(1);
+  const [creating, setCreating] = useState(false);
   const dq = useDebounced(q);
   useEffect(() => setPage(1), [dq, status]);
   const { data } = useQuery({
@@ -212,7 +250,9 @@ export function AdminShops() {
   });
   return (
     <>
-      <PageHeader title="Shops" description={data ? `${data.total} shops` : undefined} />
+      <PageHeader title="Shops" description={data ? `${data.total} shops` : undefined}
+        action={<Button size="md" onClick={() => setCreating(true)}><Plus className="h-4 w-4" aria-hidden />New shop</Button>} />
+      {creating && <CreateShopDialog onClose={() => setCreating(false)} />}
       <div className="mb-4 space-y-3">
         <SearchBox value={q} onChange={setQ} placeholder="Shop, owner, phone, email, GSTIN or city" />
         <div className="flex flex-wrap gap-2">
@@ -236,7 +276,7 @@ export function AdminShops() {
                   <p className="text-xs text-text-2">{[s.city, s.state].filter(Boolean).join(", ")} · {s.business_type}{!s.is_active && <span className="text-danger"> · switched off</span>}</p>
                 </td>
                 <td className="px-4 py-3"><p>{s.owner_name ?? "—"}</p><p className="text-xs text-text-2">{s.owner_phone ?? s.owner_email}</p></td>
-                <td className="px-4 py-3"><SubBadge status={s.subscription} trialEnds={s.trial_ends_at} /></td>
+                <td className="px-4 py-3"><SubBadge status={s.subscription} trialEnds={s.trial_ends_at} compedUntil={s.comped_until} /></td>
                 <td className="tnum px-4 py-3 text-right">{s.bills_30d}</td>
                 <td className="px-4 py-3 text-text-2">{ago(s.last_bill_at)}</td>
                 <td className="px-4 py-3 text-text-2">{date(s.created_at)}</td>
@@ -335,8 +375,12 @@ export function AdminShop() {
   const toast = useToast((s) => s.show);
   const viewAs = useAuth((s) => s.viewAs);
   const { data: s, isError } = useQuery({ queryKey: ["admin", "shop", id], queryFn: () => api<ShopDetail>(`/admin/shops/${id}`) });
-  const [open, setOpen] = useState<"power" | "trial" | "view" | null>(null);
+  const [open, setOpen] = useState<"power" | "trial" | "view" | "free" | "unfree" | "edit" | "delete" | "owner" | null>(null);
   const [days, setDays] = useState("7");
+  const [months, setMonths] = useState<string>("lifetime");
+  const [ownerLogin, setOwnerLogin] = useState("");
+  const [removing, setRemoving] = useState<Person | null>(null);
+  const can = useAuth((st) => st.can);
   const refresh = () => { void qc.invalidateQueries({ queryKey: ["admin"] }); };
   if (isError) return <p className="text-text-2">This shop was not found. <Link className="text-primary" to="/admin/shops">Back to shops</Link></p>;
   if (!s) return <p className="text-text-2">Loading…</p>;
@@ -348,7 +392,7 @@ export function AdminShop() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{s.name}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-text-2">
-            <SubBadge status={s.subscription} trialEnds={s.trial_ends_at} />
+            <SubBadge status={s.subscription} trialEnds={s.trial_ends_at} compedUntil={s.comped_until} />
             {!s.is_active && <Badge tone="warning">Switched off</Badge>}
             <span>{[s.city, s.state].filter(Boolean).join(", ")} · {s.business_type} · joined {date(s.created_at)}</span>
           </div>
@@ -356,13 +400,18 @@ export function AdminShop() {
         <div className="flex flex-wrap gap-2">
           <Button size="md" variant="secondary" onClick={() => setOpen("view")}><Eye className="h-4 w-4" aria-hidden />View as shop</Button>
           {trial && <Button size="md" variant="secondary" onClick={() => setOpen("trial")}><TimerReset className="h-4 w-4" aria-hidden />Extend trial</Button>}
+          {can("platform.config") && (s.subscription === "comped"
+            ? <Button size="md" variant="secondary" onClick={() => setOpen("unfree")}><Gift className="h-4 w-4" aria-hidden />End free access</Button>
+            : <Button size="md" variant="secondary" onClick={() => setOpen("free")}><Gift className="h-4 w-4" aria-hidden />Give free access</Button>)}
+          <Button size="md" variant="secondary" onClick={() => setOpen("edit")}><Pencil className="h-4 w-4" aria-hidden />Edit</Button>
           <Button size="md" variant="secondary" onClick={() => setOpen("power")}><Power className="h-4 w-4" aria-hidden />{s.is_active ? "Switch off" : "Switch on"}</Button>
+          {can("platform.config") && <Button size="md" variant="secondary" onClick={() => setOpen("delete")} aria-label="Delete shop"><Trash2 className="h-4 w-4 text-danger" aria-hidden /></Button>}
         </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Tile label="Bills (30 days)" value={s.bills_30d} sub={`${s.usage.bills_total} in total · last ${ago(s.last_bill_at)}`} />
-        <Tile label="Sales (30 days)" value={rupees(s.usage.sales_30d)} />
+        <Tile label="Bills (30 days)" value={s.bills_30d} sub={`last ${ago(s.last_bill_at)}`} />
+        <Tile label="Bills in total" value={s.usage.bills_total.toLocaleString("en-IN")} />
         <Tile label="Items" value={s.usage.items} sub={`${s.usage.customers} customers`} />
         <Tile label="Team" value={s.people.length} sub={`owner last seen ${ago(s.last_login_at)}`} />
       </div>
@@ -370,7 +419,8 @@ export function AdminShop() {
       <div className="mt-6 grid gap-6 lg:grid-cols-[2fr_1fr]">
         <div className="space-y-6">
           <Section title="Bills per day" description="Last 30 days."><BillsChart days={s.bills_by_day} /></Section>
-          <Section title="People">
+          <Section title="People" description="Owners and staff. A shop's sales stay private to the shop; you see usage only.">
+            <Button size="md" variant="secondary" className="mb-2" onClick={() => setOpen("owner")}><UserPlus className="h-4 w-4" aria-hidden />Add an owner</Button>
             <ul className="divide-y divide-border">
               {s.people.map((p) => (
                 <li key={p.id} className="flex flex-wrap items-center gap-3 py-3">
@@ -378,6 +428,9 @@ export function AdminShop() {
                     <p className="font-semibold">{p.full_name} <span className="text-sm font-normal capitalize text-text-2">· {p.role}</span>{!p.is_active && <Badge tone="warning">Login off</Badge>}</p>
                     <p className="text-sm text-text-2">{[p.phone, p.email].filter(Boolean).join(" · ")} · last login {ago(p.last_login_at)}</p>
                   </div>
+                  {p.role === "owner" && s.people.filter((x) => x.role === "owner").length > 1 && (
+                    <button onClick={() => setRemoving(p)} title="Remove from this shop" aria-label={`Remove ${p.full_name} from this shop`} className="grid h-9 w-9 place-items-center rounded-lg text-text-2 hover:bg-surface-2 hover:text-danger"><UserMinus className="h-4 w-4" /></button>
+                  )}
                   <PersonActions p={p} onDone={refresh} />
                 </li>
               ))}
@@ -404,6 +457,7 @@ export function AdminShop() {
                 <div className="flex justify-between"><dt className="text-text-2">Plan</dt><dd>{s.subscription_detail.plan} · {rupees(s.subscription_detail.price)}</dd></div>
                 <div className="flex justify-between"><dt className="text-text-2">Trial ends</dt><dd>{date(s.subscription_detail.trial_ends_at)}</dd></div>
                 <div className="flex justify-between"><dt className="text-text-2">Paid until</dt><dd>{date(s.subscription_detail.current_period_end)}</dd></div>
+                {s.subscription_detail.status === "comped" && <div className="flex justify-between"><dt className="text-text-2">Free access</dt><dd>{s.subscription_detail.comped_until ? `till ${date(s.subscription_detail.comped_until)}` : "Lifetime"}</dd></div>}
               </dl>
             ) : <p className="text-text-2">No subscription.</p>}
           </Section>
@@ -430,6 +484,40 @@ export function AdminShop() {
           </div>
         </ReasonDialog>
       )}
+      {open === "free" && (
+        <ReasonDialog title={`Give ${s.name} free access`} confirm={months === "lifetime" ? "Give lifetime access" : `Give ${months} months free`} onClose={() => setOpen(null)}
+          note="They use Anylo without paying. You can end it any time; they go back to their trial or expired state."
+          onSubmit={async (reason) => { await api(`/admin/shops/${id}/access`, { method: "POST", json: { months: months === "lifetime" ? null : Number(months), reason } }); refresh(); toast("Free access given."); }}>
+          <div className="grid grid-cols-4 gap-2">
+            {[["1", "1 month"], ["3", "3 months"], ["12", "1 year"], ["lifetime", "Lifetime"]].map(([v, l]) => (
+              <button type="button" key={v} onClick={() => setMonths(v)} className={`h-10 rounded-lg text-sm font-semibold ${months === v ? "bg-primary text-on-primary" : "bg-surface-2"}`}>{l}</button>
+            ))}
+          </div>
+        </ReasonDialog>
+      )}
+      {open === "unfree" && (
+        <ReasonDialog title="End free access?" confirm="End free access" danger onClose={() => setOpen(null)}
+          note="They go back to their trial if it's still running, otherwise to expired."
+          onSubmit={async (reason) => { await api(`/admin/shops/${id}/access/revoke`, { method: "POST", json: { reason } }); refresh(); toast("Free access ended."); }} />
+      )}
+      {open === "edit" && <EditShopDialog s={s} onClose={() => setOpen(null)} onDone={refresh} />}
+      {open === "delete" && (
+        <ReasonDialog title={`Delete ${s.name}?`} confirm="Delete shop" danger onClose={() => setOpen(null)}
+          note="The shop disappears from Anylo and everyone in it is stopped. Records are kept for the legal retention period, not erased."
+          onSubmit={async (reason) => { await api(`/admin/shops/${id}?reason=${encodeURIComponent(reason)}`, { method: "DELETE" }); refresh(); nav("/admin/shops"); toast("Shop deleted."); }} />
+      )}
+      {open === "owner" && (
+        <ReasonDialog title="Add an owner" confirm="Add owner" onClose={() => setOpen(null)}
+          note="The person must already have an owner login. To make a new one, use Owners → New owner."
+          onSubmit={async (reason) => { await api(`/admin/shops/${id}/owners`, { method: "POST", json: { login: ownerLogin, reason } }); setOwnerLogin(""); refresh(); toast("Owner added."); }}>
+          <input value={ownerLogin} onChange={(e) => setOwnerLogin(e.target.value)} placeholder="Owner's email or mobile" aria-label="Owner's email or mobile" required className="h-12 w-full rounded-lg border border-border-strong bg-surface px-3" />
+        </ReasonDialog>
+      )}
+      {removing && (
+        <ReasonDialog title={`Remove ${removing.full_name} from ${s.name}?`} confirm="Remove owner" danger onClose={() => setRemoving(null)}
+          note="Their login stays; they just lose access to this shop."
+          onSubmit={async (reason) => { await api(`/admin/shops/${id}/owners/${removing.id}?reason=${encodeURIComponent(reason)}`, { method: "DELETE" }); refresh(); toast("Owner removed."); }} />
+      )}
       {open === "view" && (
         <ReasonDialog title={`View ${s.name} as the owner`} confirm="Open read-only view" onClose={() => setOpen(null)}
           note="You'll see exactly what the owner sees for 30 minutes. Nothing can be changed."
@@ -450,6 +538,7 @@ export function AdminOwners() {
   const [page, setPage] = useState(1);
   const dq = useDebounced(q);
   const qc = useQueryClient();
+  const [creating, setCreating] = useState(false);
   useEffect(() => setPage(1), [dq]);
   const { data } = useQuery({
     queryKey: ["admin", "owners", dq, page],
@@ -458,7 +547,9 @@ export function AdminOwners() {
   });
   return (
     <>
-      <PageHeader title="Owners" description={data ? `${data.total} owners` : undefined} />
+      <PageHeader title="Owners" description={data ? `${data.total} owners` : undefined}
+        action={<Button size="md" onClick={() => setCreating(true)}><Plus className="h-4 w-4" aria-hidden />New owner</Button>} />
+      {creating && <CreateOwnerDialog onClose={() => setCreating(false)} />}
       <div className="mb-4"><SearchBox value={q} onChange={setQ} placeholder="Name, phone or email" /></div>
       <ul className="divide-y divide-border rounded-xl border border-border bg-surface">
         {data?.items.map((o) => (
@@ -529,3 +620,144 @@ export function AdminAudit() {
     </>
   );
 }
+
+// --- create shop / owner, edit shop ---
+
+type Option = { value: string; label: string };
+const useReference = () =>
+  useQuery({ queryKey: ["reference"], queryFn: () => api<{ states: Option[]; business_types: Option[] }>("/meta/reference"), staleTime: Infinity });
+const field = "h-12 w-full rounded-lg border border-border-strong bg-surface px-3";
+
+/** Login details shown once, to read out or send to the owner. */
+export function LoginCard({ title, login, password, onClose, children }: { title: string; login: string; password: string; onClose: () => void; children?: ReactNode }) {
+  const toast = useToast((s) => s.show);
+  const copy = () => navigator.clipboard?.writeText(`Anylo login\n${location.origin}\nLogin: ${login}\nPassword: ${password}`).then(() => toast("Copied."), () => toast("Couldn't copy."));
+  return (
+    <Dialog open onClose={onClose} title={title}>
+      <p className="text-sm text-text-2">Share these with the owner. The password is shown only once and must be changed at first login.</p>
+      <dl className="my-4 space-y-2 rounded-lg bg-surface-2 p-4">
+        <div className="flex justify-between gap-3"><dt className="text-text-2">Login</dt><dd className="select-all font-semibold">{login}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-text-2">Password</dt><dd className="tnum select-all text-lg font-bold tracking-widest">{password}</dd></div>
+      </dl>
+      <div className="flex gap-2">
+        <Button variant="secondary" className="flex-1" onClick={() => void copy()}>Copy</Button>
+        {children}
+        <Button className="flex-1" onClick={onClose}>Done</Button>
+      </div>
+    </Dialog>
+  );
+}
+
+function CreateShopDialog({ onClose }: { onClose: () => void }) {
+  const ref = useReference();
+  const qc = useQueryClient();
+  const nav = useNavigate();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [made, setMade] = useState<{ shop_id: string; login: string; temporary_password: string } | null>(null);
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setError(null); setBusy(true);
+    const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+    try {
+      setMade(await api("/admin/shops", { method: "POST", json: f }));
+      void qc.invalidateQueries({ queryKey: ["admin"] });
+    } catch (e2) { setError(err(e2, "Couldn't create the shop.")); } finally { setBusy(false); }
+  }
+  if (made) return (
+    <LoginCard title="Shop created" login={made.login} password={made.temporary_password} onClose={onClose}>
+      <Button variant="secondary" className="flex-1" onClick={() => { onClose(); nav(`/admin/shops/${made.shop_id}`); }}>Open shop</Button>
+    </LoginCard>
+  );
+  return (
+    <Dialog open onClose={onClose} title="New shop">
+      <form onSubmit={submit} className="space-y-3">
+        <FormError message={error} />
+        <input name="shop_name" required minLength={2} placeholder="Shop name" aria-label="Shop name" className={field} />
+        <input name="owner_name" required minLength={2} placeholder="Owner's name" aria-label="Owner's name" className={field} />
+        <div className="grid grid-cols-2 gap-3">
+          <input name="phone" required inputMode="numeric" pattern="[6-9][0-9]{9}" maxLength={10} placeholder="Owner's mobile" aria-label="Owner's mobile" className={field} />
+          <input name="email" type="email" required placeholder="Owner's email (login)" aria-label="Owner's email" className={field} />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <select name="business_type" defaultValue="general" aria-label="Type of shop" className={field}>{ref.data?.business_types.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+          <select name="state_code" required defaultValue="" aria-label="State" className={field}><option value="" disabled>State</option>{ref.data?.states.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+        </div>
+        <input name="reason" required minLength={3} placeholder="Reason (e.g. set up on call)" aria-label="Reason" className={field} />
+        <Button type="submit" className="w-full" loading={busy}>Create shop and owner login</Button>
+      </form>
+    </Dialog>
+  );
+}
+
+function CreateOwnerDialog({ onClose }: { onClose: () => void }) {
+  const qc = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const [made, setMade] = useState<{ login: string; temporary_password: string } | null>(null);
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setError(null);
+    const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+    try {
+      setMade(await api("/admin/owners", { method: "POST", json: { ...f, phone: f.phone || null } }));
+      void qc.invalidateQueries({ queryKey: ["admin"] });
+    } catch (e2) { setError(err(e2, "Couldn't create the owner.")); }
+  }
+  if (made) return <LoginCard title="Owner login created" login={made.login} password={made.temporary_password} onClose={onClose} />;
+  return (
+    <Dialog open onClose={onClose} title="New owner">
+      <form onSubmit={submit} className="space-y-3">
+        <p className="text-sm text-text-2">For someone who owns or co-owns shops. Add them to a shop from the shop's page.</p>
+        <FormError message={error} />
+        <input name="full_name" required minLength={2} placeholder="Full name" aria-label="Full name" className={field} />
+        <input name="email" type="email" required placeholder="Email (login)" aria-label="Email" className={field} />
+        <input name="phone" inputMode="numeric" pattern="[6-9][0-9]{9}" maxLength={10} placeholder="Mobile (optional)" aria-label="Mobile" className={field} />
+        <input name="reason" required minLength={3} placeholder="Reason" aria-label="Reason" className={field} />
+        <Button type="submit" className="w-full">Create owner login</Button>
+      </form>
+    </Dialog>
+  );
+}
+
+function EditShopDialog({ s, onClose, onDone }: { s: ShopDetail; onClose: () => void; onDone: () => void }) {
+  const ref = useReference();
+  const toast = useToast((t) => t.show);
+  const [error, setError] = useState<string | null>(null);
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setError(null);
+    const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+    // Send only what changed, and blanks as nothing, so the audit shows exactly what was edited.
+    const was: Record<string, string | null> = {
+      name: s.name, business_type: s.business_type, phone: s.profile.phone, email: s.profile.email,
+      address_line1: s.profile.address_line1, address_line2: s.profile.address_line2, city: s.city, pincode: s.profile.pincode,
+    };
+    const changes = Object.fromEntries(Object.entries(f).filter(([k, v]) => k !== "reason" && v.trim() && v !== (was[k] ?? "")));
+    try {
+      await api(`/admin/shops/${s.id}`, { method: "PATCH", json: { ...changes, reason: f.reason } });
+      onDone(); onClose(); toast("Shop updated.");
+    } catch (e2) { setError(err(e2, "Couldn't save.")); }
+  }
+  return (
+    <Dialog open onClose={onClose} title={`Edit ${s.name}`}>
+      <form onSubmit={submit} className="space-y-3">
+        <FormError message={error} />
+        <input name="name" defaultValue={s.name} required minLength={2} aria-label="Shop name" className={field} />
+        <select name="business_type" defaultValue={s.business_type} aria-label="Type of shop" className={field}>{ref.data?.business_types.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+        <div className="grid grid-cols-2 gap-3">
+          <input name="phone" defaultValue={s.profile.phone ?? ""} inputMode="numeric" pattern="[6-9][0-9]{9}" maxLength={10} placeholder="Shop phone" aria-label="Shop phone" className={field} />
+          <input name="email" type="email" defaultValue={s.profile.email ?? ""} placeholder="Shop email" aria-label="Shop email" className={field} />
+        </div>
+        <input name="address_line1" defaultValue={s.profile.address_line1 ?? ""} placeholder="Address line 1" aria-label="Address line 1" className={field} />
+        <input name="address_line2" defaultValue={s.profile.address_line2 ?? ""} placeholder="Address line 2" aria-label="Address line 2" className={field} />
+        <div className="grid grid-cols-2 gap-3">
+          <input name="city" defaultValue={s.city ?? ""} placeholder="City" aria-label="City" className={field} />
+          <input name="pincode" defaultValue={s.profile.pincode ?? ""} inputMode="numeric" pattern="[1-9][0-9]{5}" maxLength={6} placeholder="Pincode" aria-label="Pincode" className={field} />
+        </div>
+        <p className="text-xs text-text-2">State and GST details belong to the owner (Settings → GST), since they change the bills.</p>
+        <input name="reason" required minLength={3} placeholder="Reason" aria-label="Reason" className={field} />
+        <Button type="submit" className="w-full">Save</Button>
+      </form>
+    </Dialog>
+  );
+}
+
+export { ago, date, err, PersonActions, Pager, ReasonDialog, rupees, SearchBox, SubBadge, Tile, useDebounced };
+export type { Page };

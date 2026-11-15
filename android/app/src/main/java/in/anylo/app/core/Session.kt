@@ -92,6 +92,7 @@ class Session(private val store: TokenStore) {
     val money: MoneyApi = retrofit.create(MoneyApi::class.java)
     val buying: PurchasingApi = retrofit.create(PurchasingApi::class.java)
     val reports: ReportsApi = retrofit.create(ReportsApi::class.java)
+    val inbox: InboxApi = retrofit.create(InboxApi::class.java)
 
     /** true = new tokens; false = session really invalid (logged out). Network errors throw. */
     suspend fun refresh(): Boolean {

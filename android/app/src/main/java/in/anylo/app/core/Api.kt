@@ -353,3 +353,30 @@ interface ReportsApi {
     @GET("reports/gst/gstr3b") suspend fun gstr3b(@Query("period") period: String): Gstr3bDto
     @GET("goals") suspend fun goals(): List<GoalDto>
 }
+
+@Serializable data class NoteDto(
+    val id: String,
+    val title: String,
+    val body: String = "",
+    @SerialName("action_url") val actionUrl: String? = null,
+    @SerialName("created_at") val createdAt: String,
+    val read: Boolean = false,
+)
+@Serializable data class InboxDto(val items: List<NoteDto> = emptyList(), val unread: Int = 0)
+@Serializable data class CrashReq(
+    @EncodeDefault val platform: String = "android",
+    @SerialName("app_version") val appVersion: String,
+    @SerialName("os_version") val osVersion: String,
+    val device: String,
+    @SerialName("installation_id") val installationId: String,
+    @SerialName("shop_id") val shopId: String? = null,
+    val message: String? = null,
+    @SerialName("stack_trace") val stackTrace: String,
+)
+
+/** Messages from the Anylo team, and our own crash reports. */
+interface InboxApi {
+    @GET("notifications") suspend fun inbox(): InboxDto
+    @POST("notifications/read-all") suspend fun readAll(): InboxDto
+    @POST("crash-reports") suspend fun crash(@Body r: CrashReq)
+}

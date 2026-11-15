@@ -11,6 +11,7 @@ import { ForceChangePage, ForgotPage, ResetPage } from "@/features/auth/Password
 import { SignupPage } from "@/features/auth/SignupPage";
 import { isPlatform, useAuth } from "@/features/auth/store";
 import { AdminAudit, AdminOverview, AdminOwners, AdminShell, AdminShop, AdminShops } from "@/features/admin/AdminPages";
+import { AdminCrashes, AdminCustomers, AdminLedger, AdminNotifications, AdminStaff } from "@/features/admin/AdminMore";
 import { OnboardingPage } from "@/features/onboarding/OnboardingPage";
 import { ItemsPage } from "@/features/items/ItemsPage";
 import { ProductEditor } from "@/features/items/ProductEditor";
@@ -94,6 +95,11 @@ const router = createBrowserRouter([
       { path: "shops/:id", element: <AdminShop /> },
       { path: "owners", element: <AdminOwners /> },
       { path: "audit", element: <AdminAudit /> },
+      { path: "ledger", element: <AdminLedger /> },
+      { path: "staff", element: <AdminStaff /> },
+      { path: "customers", element: <AdminCustomers /> },
+      { path: "notifications", element: <AdminNotifications /> },
+      { path: "crashes", element: <AdminCrashes /> },
     ],
   },
   { path: "*", element: <Navigate to="/app" replace /> },
