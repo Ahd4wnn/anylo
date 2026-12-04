@@ -28,6 +28,7 @@ class Actor:
     role: str
     shop_id: UUID | None
     impersonating: bool = False  # admin/support viewing a shop read-only
+    features_off: frozenset[str] = frozenset()  # parts of Anylo this shop switched off
 
 
 def _set_guc(db: Session, actor: Actor) -> None:

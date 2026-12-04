@@ -16,7 +16,7 @@ from app.services import purchasing as svc
 
 router = APIRouter(prefix="/v1", tags=["purchases"])
 BUY = [Depends(require("purchase.manage"))]
-READ = [Depends(require("books.view"))]
+READ = [Depends(require("purchase.view"))]
 STOCK = [Depends(require("stock.manage"))]
 
 

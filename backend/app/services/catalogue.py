@@ -326,6 +326,8 @@ def _unique_violation(e: IntegrityError) -> AppError:
 
 def create_product(db: Session, actor: Actor, data: ProductIn) -> dict[str, Any]:
     sid = shop_id_of(actor)
+    if "stock" in actor.features_off:
+        data.track_stock = False  # the shop doesn't keep stock in Anylo
     _check_refs(db, data)
     inclusive = (
         data.price_includes_tax

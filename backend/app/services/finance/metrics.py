@@ -137,7 +137,10 @@ def balances(db: Session, ctx: ShopCtx) -> dict[str, Decimal]:
         "SELECT (SELECT coalesce(sum(balance), 0) FROM customer_balances WHERE shop_id = :s AND balance > 0) AS receivables,"
         " (SELECT coalesce(sum(balance), 0) FROM supplier_balances WHERE shop_id = :s AND balance > 0) AS payables,"
         " (SELECT round(coalesce(sum(v.stock_qty * v.cost_price), 0), 2) FROM product_variants v JOIN products p ON p.id = v.product_id"
-        "   WHERE v.shop_id = :s AND p.track_stock AND p.deleted_at IS NULL AND v.stock_qty > 0) AS stock_value",
+        "   WHERE v.shop_id = :s AND p.track_stock AND p.deleted_at IS NULL AND v.stock_qty > 0) AS stock_value,"
+        # Money that went through UPI, card, bank or cheque: received minus paid out, since the shop joined.
+        " (SELECT coalesce(sum(CASE WHEN direction = 'in' THEN amount ELSE -amount END), 0) FROM payments"
+        "   WHERE shop_id = :s AND status = 'confirmed' AND method IN ('upi','card','bank','cheque')) AS bank_net",
         s=ctx.id,
     ).one()
     return dict(r._mapping)

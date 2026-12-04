@@ -511,6 +511,12 @@ def checkout(db: Session, actor: Actor, body: CheckoutIn) -> tuple[dict[str, Any
         raise AppError(
             "invoice.due_needs_customer", "Add the customer's mobile number to keep money due.", 422
         )
+    if paid < p.out.grand_total and "credit" in actor.features_off:
+        raise AppError(
+            "invoice.credit_off",
+            "Credit (money due) is switched off for this shop. Take the full amount.",
+            422,
+        )
     if paid < p.out.grand_total and actor.role == "salesperson":
         _credit_limit(db, ctx, str(body.customer and body.customer.phone), p.out.grand_total - paid)
     try:

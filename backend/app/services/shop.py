@@ -56,6 +56,23 @@ def update_shop(db: Session, actor: Actor, patch: ShopPatch) -> None:
     if data:
         sets = ", ".join(f"{k} = :{k}" for k in data)  # keys are validated schema fields
         _q(db, f"UPDATE shops SET {sets} WHERE id = :sid", sid=sid, **data)
+    if settings is not None and "features_off" in settings:
+        was = set(before["settings"].get("features_off", []))
+        now = set(settings["features_off"])
+        if "stock" in now - was:
+            # Switching stock off: no item keeps stock any more (quantities stay, untouched, if it comes back).
+            _q(
+                db,
+                "UPDATE products SET track_stock = false WHERE shop_id = :s AND track_stock",
+                s=sid,
+            )
+        elif "stock" in was - now and settings.get("restore_stock_tracking"):
+            _q(
+                db,
+                "UPDATE products SET track_stock = true WHERE shop_id = :s AND NOT is_service AND deleted_at IS NULL",
+                s=sid,
+            )
+        settings.pop("restore_stock_tracking", None)
     if settings is not None:
         _q(
             db,

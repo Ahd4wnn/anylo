@@ -472,6 +472,8 @@ LABELS = {
     ("out", "labour_payment"): "Wages",
     ("out", "borrowing"): "Loan repayments",
     ("out", "credit_note"): "Refunds",
+    ("out", "purchase"): "Supplier payments",
+    ("out", None): "Supplier payments",  # paid to a supplier later, not against one bill
 }
 
 
@@ -636,7 +638,8 @@ def day_book(db: Session, actor: Actor, start: date | None, end: date | None) ->
         db,
         """SELECT p.id, p.occurred_at, p.direction, p.method, p.amount, p.applies_to_type, p.reference, p.receipt_no, p.note,
              i.number AS invoice_number, i.buyer_name, e.category_name, n.number AS credit_note_number,
-             w.name AS worker_name, bo.lender_name, c.name AS customer_name
+             w.name AS worker_name, bo.lender_name, c.name AS customer_name, sp.name AS supplier_name,
+             pu.supplier_invoice_no
            FROM payments p
            LEFT JOIN invoices i ON p.applies_to_type = 'invoice' AND i.id = p.applies_to_id
            LEFT JOIN expenses e ON p.applies_to_type = 'expense' AND e.id = p.applies_to_id
@@ -645,6 +648,8 @@ def day_book(db: Session, actor: Actor, start: date | None, end: date | None) ->
            LEFT JOIN labourers w ON w.id = lp.labourer_id
            LEFT JOIN borrowings bo ON p.applies_to_type = 'borrowing' AND bo.id = p.applies_to_id
            LEFT JOIN customers c ON p.party_type = 'customer' AND c.id = p.party_id
+           LEFT JOIN suppliers sp ON p.party_type = 'supplier' AND sp.id = p.party_id
+           LEFT JOIN purchases pu ON p.applies_to_type = 'purchase' AND pu.id = p.applies_to_id
            WHERE p.shop_id = :s AND p.status = 'confirmed' AND p.occurred_at >= :a AND p.occurred_at < :b
            ORDER BY p.occurred_at""",
         s=ctx.id,
@@ -691,4 +696,7 @@ def _label(r: Any) -> str:
         return f"Wages · {r['worker_name']}"
     if k == "borrowing":
         return f"{'Borrowed from' if r['direction'] == 'in' else 'Repaid'} {r['lender_name']}"
+    if r["supplier_name"]:
+        bill = f" · bill {r['supplier_invoice_no']}" if r["supplier_invoice_no"] else ""
+        return f"Paid {r['supplier_name']}{bill}"
     return r["note"] or "Other"

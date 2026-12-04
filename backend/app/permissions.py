@@ -21,6 +21,7 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "product.snap": SHOP_STAFF,
     "stock.manage": SHOP_ADMINS,
     "purchase.manage": SHOP_ADMINS,
+    "purchase.view": SHOP_ADMINS | {AC},
     # people & money
     "customer.view": SHOP_STAFF | {AC},
     "customer.ledger": SHOP_ADMINS | {AC},
@@ -66,3 +67,17 @@ PERMISSIONS: dict[str, frozenset[str]] = {
 
 def allowed(permission: str, role: str) -> bool:
     return role in PERMISSIONS[permission]
+
+
+# Parts of Anylo a shop can switch off (shops.settings.features_off). Each takes these permissions
+# with it, so menus hide them and the API refuses them, with no extra checks spread around the code.
+FEATURES: dict[str, frozenset[str]] = {
+    "stock": frozenset({"stock.manage"}),
+    "purchases": frozenset({"purchase.manage", "purchase.view"}),
+    "credit": frozenset({"payment.collect", "customer.ledger"}),
+    "gst": frozenset({"report.gst"}),
+}
+
+
+def switched_off(permission: str, features_off: frozenset[str]) -> bool:
+    return any(permission in FEATURES[f] for f in features_off if f in FEATURES)

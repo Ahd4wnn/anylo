@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
+from app.permissions import FEATURES
 from app.schemas.auth import PHONE, BusinessType
 from app.services.gst.india import STATES, is_valid_gstin
 
@@ -23,6 +24,14 @@ class ShopPatch(BaseModel):
     upi_vpa: str | None = Field(default=None, pattern=UPI)
     upi_payee_name: str | None = Field(default=None, max_length=60)
     settings: dict[str, Any] | None = None
+
+    @field_validator("settings")
+    @classmethod
+    def _features(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        off = (v or {}).get("features_off")
+        if off is not None and (not isinstance(off, list) or not set(off) <= set(FEATURES)):
+            raise ValueError(f"features_off must be a list of: {', '.join(FEATURES)}")
+        return v
 
 
 class TaxProfileIn(BaseModel):

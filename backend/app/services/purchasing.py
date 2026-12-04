@@ -395,9 +395,10 @@ def post(db: Session, actor: Actor, pid: UUID, paid: list[Any] | None = None) ->
         # Landed cost per unit: GST is a cost only when it can't be claimed back as ITC.
         landed = (ln.taxable if p.itc_eligible else ln.line_total) / ln.qty
         old_qty = ln.stock_qty if ln.track_stock else ZERO
+        # A cost of 0 means "never entered" (opening stock without a cost): don't let it drag the average down.
         avg = (
             landed
-            if old_qty <= 0
+            if old_qty <= 0 or ln.cost_price <= 0
             else (old_qty * ln.cost_price + ln.qty * landed) / (old_qty + ln.qty)
         )
         _q(

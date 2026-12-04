@@ -94,6 +94,7 @@ class MeOut(BaseModel):
     subscription: SubscriptionBrief | None
     permissions: list[str]
     impersonating: bool = False
+    features_off: list[str] = []
     shop_active: bool = True
 
 

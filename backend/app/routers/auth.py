@@ -10,7 +10,7 @@ from app.config import get_settings
 from app.database import privileged_session
 from app.deps import DB, CurrentActor, require
 from app.errors import AppError
-from app.permissions import PERMISSIONS
+from app.permissions import PERMISSIONS, switched_off
 from app.schemas.auth import (
     ChangePasswordIn,
     ForgotIn,
@@ -177,7 +177,12 @@ def me(actor: CurrentActor, db: DB) -> MeOut:
         else [],
         active_shop_id=actor.shop_id,
         subscription=sub,
-        permissions=sorted(p for p, roles in PERMISSIONS.items() if actor.role in roles),
+        permissions=sorted(
+            p
+            for p, roles in PERMISSIONS.items()
+            if actor.role in roles and not switched_off(p, actor.features_off)
+        ),
+        features_off=sorted(actor.features_off),
         impersonating=actor.impersonating,
         shop_active=shop_active,
     )
