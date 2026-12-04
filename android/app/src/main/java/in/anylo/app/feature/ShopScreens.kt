@@ -1,5 +1,6 @@
 package `in`.anylo.app.feature
 
+import `in`.anylo.app.core.Option
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -160,12 +161,13 @@ fun OnboardingScreen(app: AppState, me: Me) {
     Column(Modifier.fillMaxSize().background(Anylo.colors.bg).statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Logo(30)
-        Text("Step ${step + 1} of 3", color = Anylo.colors.brand, fontWeight = FontWeight.SemiBold)
+        Text("Step ${step + 1} of 4", color = Anylo.colors.brand, fontWeight = FontWeight.SemiBold)
         Text("Let's set up your shop", style = MaterialTheme.typography.headlineMedium)
         val s = shop ?: return@Column Text("Loading…", color = Anylo.colors.text2)
         when (step) {
-            0 -> BusinessCard(app, s, "Save and continue") { shop = it; step = if (skipTax) 2 else 1 }
-            1 -> GstCard(app, s, "Save and continue") { shop = it; step = 2 }
+            0 -> BusinessCard(app, s, "Save and continue") { shop = it; step = 1 }
+            1 -> FeaturesCard(app, s, "Save and continue", firstTime = true) { shop = it; step = if (skipTax) 3 else 2 }
+            2 -> GstCard(app, s, "Save and continue") { shop = it; step = 3 }
             else -> Card {
                 Text("Your shop is ready", style = MaterialTheme.typography.titleLarge)
                 Text("${s.name} is set up, ${me.user.fullName.substringBefore(' ')}. Add your logo and staff any time in Settings.", color = Anylo.colors.text2)
@@ -212,10 +214,18 @@ fun SettingsScreen(app: AppState, me: Me) {
         SecondaryButton("Printer setup", { showPrinter = true }, Modifier.fillMaxWidth())
         shop?.let { s ->
             BusinessCard(app, s, "Save changes") { shop = it }
+            FeaturesCard(app, s, "Save") { shop = it }
             LogoCard(app, s) { shop = it }
             GstCard(app, s, "Save GST settings") { shop = it }
         }
         if (app.can("staff.salespeople")) StaffCard(app)
+        Card {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            var lang by remember { mutableStateOf(voiceLanguage(ctx)) }
+            Text("Voice search", style = MaterialTheme.typography.titleMedium)
+            Text("The language you speak item names in. English works best when your items are named in English.", color = Anylo.colors.text2)
+            Picker("Language", VOICE_LANGUAGES.map { Option(it.first, it.second) }, lang) { lang = it; setVoiceLanguage(ctx, it) }
+        }
         Card { ChangePasswordContent(app, "Password", "Change password") }
         SecondaryButton("Log out", app::logout, Modifier.fillMaxWidth())
     }
@@ -337,4 +347,62 @@ fun LogoCard(app: AppState, shop: Shop, onChanged: (Shop) -> Unit) {
         }
         Text("A dark logo on a white or clear background prints best.", color = Anylo.colors.text2, style = MaterialTheme.typography.bodyMedium)
     }
+}
+
+/** What a shop can switch off. Kept in shops.settings.features_off; the server hides and refuses them. */
+private val FEATURE_CHOICES = listOf(
+    Triple("stock", "Stock tracking", "Count stock, warn when low, stock counts. Off for services or loose vegetables and fruit."),
+    Triple("purchases", "Purchases & suppliers", "Enter supplier bills, track what you owe them, restock."),
+    Triple("credit", "Credit (money due)", "Let customers pay later and collect dues. Off means every bill is paid in full."),
+    Triple("gst", "GST reports", "GSTR-1, GSTR-3B and CMP-08 for filing. Bills keep GST either way."),
+)
+
+@Composable
+fun FeaturesCard(app: AppState, shop: Shop, button: String, firstTime: Boolean = false, onSaved: (Shop) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val saved = remember(shop) {
+        (shop.settings["features_off"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }?.toSet()
+            // First time: suggest from the kind of shop.
+            ?: if (firstTime) buildSet {
+                if (shop.businessType == "produce") add("stock")
+                if (shop.tax.scheme == "unregistered") add("gst")
+            } else emptySet()
+    }
+    var off by remember(shop) { mutableStateOf(saved) }
+    var askRestore by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun save(restore: Boolean) = scope.launch {
+        busy = true; error = null
+        val settings = buildMap<String, kotlinx.serialization.json.JsonElement> {
+            put("features_off", kotlinx.serialization.json.JsonArray(off.sorted().map { kotlinx.serialization.json.JsonPrimitive(it) }))
+            if (restore) put("restore_stock_tracking", kotlinx.serialization.json.JsonPrimitive(true))
+        }
+        runCatching { app.session.api.patchShop(ShopPatch(settings = settings)) }
+            .onSuccess { s -> app.loadMe(); onSaved(s) }
+            .onFailure { error = app.session.messageOf(it) }
+        busy = false
+    }
+    Card {
+        Text(if (firstTime) "What do you need?" else "Parts of Anylo", style = MaterialTheme.typography.titleMedium)
+        Text("Switch off what your shop doesn't use. It disappears from the app; you can turn it back on here any time.", color = Anylo.colors.text2)
+        ErrorBanner(error)
+        FEATURE_CHOICES.forEach { (key, title, about) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, fontWeight = FontWeight.Medium)
+                    Text(about, color = Anylo.colors.text2, style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = key !in off, onCheckedChange = { on -> off = if (on) off - key else off + key }, enabled = app.can("shop.settings"))
+            }
+        }
+        if (app.can("shop.settings")) PrimaryButton(button, {
+            // Stock coming back on: ask whether every item should track stock again.
+            if ("stock" in saved && "stock" !in off) askRestore = true else save(false)
+        }, loading = busy, enabled = firstTime || off != saved)
+    }
+    if (askRestore) androidx.compose.material3.AlertDialog(onDismissRequest = { askRestore = false }, title = { Text("Track stock again?") },
+        text = { Text("Turn stock tracking back on for all your items? Their old quantities come back as they were. You can switch it off item by item later.") },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { askRestore = false; save(false) }) { Text("Only new items") } },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { askRestore = false; save(true) }) { Text("All items") } })
 }

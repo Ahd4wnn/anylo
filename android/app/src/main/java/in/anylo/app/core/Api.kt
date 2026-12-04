@@ -43,6 +43,7 @@ import retrofit2.http.Query
     val user: UserDto, @SerialName("onboarding_completed") val onboardingCompleted: Boolean,
     val shops: List<ShopBrief>, @SerialName("active_shop_id") val activeShopId: String? = null,
     val subscription: SubscriptionBrief? = null, val permissions: List<String>,
+    @SerialName("features_off") val featuresOff: List<String> = emptyList(),
 )
 
 @Serializable data class Option(val value: String, val label: String)
@@ -60,10 +61,12 @@ import retrofit2.http.Query
     @SerialName("state_code") val stateCode: String? = null,
     @SerialName("upi_vpa") val upi: String? = null, @SerialName("upi_payee_name") val upiPayeeName: String? = null,
     @SerialName("logo_url") val logoUrl: String? = null, val tax: TaxProfile,
+    val settings: Map<String, JsonElement> = emptyMap(),
 )
 @Serializable data class ShopPatch(
     val name: String? = null, val phone: String? = null, @SerialName("address_line1") val address: String? = null,
     val city: String? = null, val pincode: String? = null, @SerialName("upi_vpa") val upi: String? = null,
+    val settings: Map<String, JsonElement>? = null,
 )
 @Serializable data class TaxReq(
     @SerialName("gst_scheme") val scheme: String, val gstin: String?, @SerialName("legal_name") val legalName: String?,
@@ -121,19 +124,26 @@ interface AnyloApi {
 @Serializable data class ProductPage(val items: List<ProductDto>, @SerialName("next_cursor") val nextCursor: String? = null, val total: Int)
 @Serializable data class LookupDto(val product: ProductDto, val variant: VariantDto)
 @Serializable data class CategoryDto(val id: String, val name: String)
+@Serializable data class NewCategoryReq(val name: String)
 @Serializable data class UnitDto(val code: String, val label: String, @SerialName("allows_decimal") val allowsDecimal: Boolean)
 @Serializable data class RateDto(val id: String, val label: String, val rate: String, val kind: String)
 @Serializable data class AdjustReq(@SerialName("variant_id") val variantId: String, val mode: String, val qty: String, val kind: String = "adjustment", val reason: String? = null)
 @Serializable data class BarcodeDto(val barcode: String)
 @Serializable data class SnapDto(@SerialName("identified_name") val identifiedName: String, val matches: List<ProductDto> = emptyList())
 
+@Serializable data class ImportRowDto(val row: Int, val name: String, val action: String, val errors: List<String> = emptyList())
+@Serializable data class ImportResultDto(val committed: Boolean, val creates: Int, val updates: Int, val errors: Int, val rows: List<ImportRowDto>)
+
 interface CatalogueApi {
+    @Multipart @POST("products/import") suspend fun importItems(@Part file: MultipartBody.Part, @retrofit2.http.Query("dry_run") dryRun: Boolean): ImportResultDto
+    @GET("products/import/template") suspend fun importTemplate(): okhttp3.ResponseBody
     @GET("products") suspend fun products(@retrofit2.http.Query("q") q: String?, @retrofit2.http.Query("low_stock") low: Boolean = false, @retrofit2.http.Query("limit") limit: Int = 200): ProductPage
     @GET("products/{id}") suspend fun product(@Path("id") id: String): ProductDto
     @GET("products/lookup") suspend fun lookup(@retrofit2.http.Query("code") code: String): LookupDto
     @POST("products") suspend fun create(@Body b: ProductDto): ProductDto
     @PUT("products/{id}") suspend fun update(@Path("id") id: String, @Body b: ProductDto): ProductDto
     @GET("categories") suspend fun categories(): List<CategoryDto>
+    @POST("categories") suspend fun addCategory(@Body b: NewCategoryReq): CategoryDto
     @GET("units") suspend fun units(): List<UnitDto>
     @GET("gst-rates") suspend fun rates(): List<RateDto>
     @POST("stock/adjustments") suspend fun adjust(@Body b: AdjustReq): VariantDto
@@ -301,7 +311,11 @@ interface MoneyApi {
 @Serializable data class PurchaseRowDto(
     val id: String, @SerialName("supplier_name") val supplierName: String, @SerialName("supplier_invoice_no") val billNo: String? = null,
     @SerialName("grand_total") val total: String, val status: String, @SerialName("created_at") val createdAt: String, val items: Int = 0,
+    @SerialName("paid_with_bill") val paid: String = "0",
 )
+@Serializable data class SupplierEntryDto(val at: String? = null, val kind: String, val ref: String? = null, val added: String, val paid: String, val balance: String)
+@Serializable data class SupplierLedgerDto(val supplier: SupplierDto, @SerialName("opening_balance") val openingBalance: String, val entries: List<SupplierEntryDto>, val balance: String)
+@Serializable data class SupplierPayReq(val amount: String, val method: String)
 @Serializable data class PurchaseRows(val items: List<PurchaseRowDto>)
 @Serializable data class PurchaseLineReq(@SerialName("variant_id") val variantId: String, val qty: String, @SerialName("unit_cost") val unitCost: String)
 @Serializable data class PaidReq(val method: String, val amount: String)
@@ -322,6 +336,8 @@ interface MoneyApi {
 interface PurchasingApi {
     @GET("suppliers") suspend fun suppliers(): SupplierPage
     @POST("suppliers") suspend fun addSupplier(@Body b: SupplierReq): SupplierDto
+    @GET("suppliers/{id}/ledger") suspend fun supplierLedger(@Path("id") id: String): SupplierLedgerDto
+    @POST("suppliers/{id}/payments") suspend fun paySupplier(@Path("id") id: String, @Body b: SupplierPayReq): JsonElement
     @GET("purchases") suspend fun purchases(): PurchaseRows
     @POST("purchases") suspend fun create(@Body b: PurchaseReq): PurchaseDto
     @GET("stock-counts") suspend fun counts(): List<CountRowDto>
@@ -349,7 +365,11 @@ interface PurchasingApi {
     @SerialName("elapsed_percent") val elapsedPercent: String, @SerialName("run_rate_needed") val runRateNeeded: String? = null,
     @SerialName("days_left") val daysLeft: Int, val status: String, @SerialName("user_name") val userName: String? = null,
 )
-@Serializable data class DashboardDto(val current: MetricsDto, val previous: MetricsDto, val goals: List<GoalDto> = emptyList())
+@Serializable data class DashboardDto(
+    val current: MetricsDto, val previous: MetricsDto, val goals: List<GoalDto> = emptyList(),
+    val receivables: String = "0", val payables: String = "0", @SerialName("bank_net") val bankNet: String = "0",
+    @SerialName("cash_in_hand") val cashInHand: String = "0",
+)
 
 interface ReportsApi {
     @GET("dashboard") suspend fun dashboard(@Query("from") from: String, @Query("to") to: String): DashboardDto

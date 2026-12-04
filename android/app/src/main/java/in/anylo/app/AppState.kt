@@ -79,4 +79,7 @@ class AppState(val session: Session) : ViewModel() {
     }
 
     fun can(permission: String) = (auth.value as? AuthState.Ready)?.me?.permissions?.contains(permission) == true
+
+    /** Parts of Anylo the shop switched off in Settings: "stock", "purchases", "credit", "gst". */
+    fun featureOff(feature: String) = (auth.value as? AuthState.Ready)?.me?.featuresOff?.contains(feature) == true
 }

@@ -224,8 +224,7 @@ fun PosScreen(app: AppState) {
         }
     }
 
-    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        val heard = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS).orEmpty()
+    fun onHeard(heard: List<String>) {
         val best = products.flatMap { p -> heard.map { p to voiceScore(it, p.name) } }.maxByOrNull { it.second }
         if (best != null && best.second >= 0.6) add(best.first) else q = heard.firstOrNull().orEmpty()
     }
@@ -262,11 +261,7 @@ fun PosScreen(app: AppState) {
                     focusedBorderColor = Anylo.colors.primary, unfocusedBorderColor = Anylo.colors.border),
             )
             IconButton(onClick = { scanned = 0; scanning = true }) { Icon(Icons.Filled.QrCodeScanner, "Scan barcode") }
-            IconButton(onClick = {
-                runCatching { voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN").putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)) }
-                    .onFailure { message = "Voice search isn't available on this phone." }
-            }) { Icon(Icons.Filled.Mic, "Search by voice") }
+            VoiceSearchButton(::onHeard, { message = it })
             if (app.can("product.snap")) IconButton(onClick = {
                 // The app declares the camera (for scanning), so Android wants it granted before a photo too.
                 if (hasCamera(ctx)) runCatching { snap.launch(null) }.onFailure { message = "Couldn't open the camera." }
@@ -621,6 +616,7 @@ private fun PaymentDialog(app: AppState, shop: Shop?, total: BigDecimal, onClose
     val over = paid > total
     val hasPhone = Regex("^[6-9]\\d{9}$").matches(cart.state.customer.phone)
     val upiAmount = when (mode) { "upi" -> total; "split" -> dec(split["upi"].orEmpty()); else -> BigDecimal.ZERO }
+    val creditOff = app.featureOff("credit")
 
     fun submit(approval: String?) = scope.launch {
         busy = true; error = null
@@ -659,7 +655,7 @@ private fun PaymentDialog(app: AppState, shop: Shop?, total: BigDecimal, onClose
                 else -> {
                     // Equal-width segments: five chips don't fit a phone and "Due" wrapped one letter per line.
                     Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("cash" to "Cash", "upi" to "UPI", "card" to "Card", "split" to "Split", "due" to "Due").forEach { (m, label) ->
+                        listOf("cash" to "Cash", "upi" to "UPI", "card" to "Card", "split" to "Split", "due" to "Due").filter { it.first != "due" || !creditOff }.forEach { (m, label) ->
                             val on = mode == m
                             Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(10.dp))
                                 .background(if (on) Anylo.colors.primarySoft else Anylo.colors.surface)
@@ -691,7 +687,7 @@ private fun PaymentDialog(app: AppState, shop: Shop?, total: BigDecimal, onClose
                             }
                         }
                     }
-                    if ((mode == "due" || mode == "split") && due.signum() > 0)
+                    if ((mode == "due" || mode == "split") && due.signum() > 0 && !creditOff)
                         AnyloField("Customer mobile (needed for due)", cart.state.customer.phone,
                             { v -> cart.update { it.copy(customer = it.customer.copy(phone = v.filter(Char::isDigit).take(10))) } }, keyboard = KeyboardType.Phone)
                     if (mode == "upi" || mode == "card") AnyloField(if (mode == "upi") "UPI reference (optional)" else "Card last 4 / approval code (optional)", ref, { ref = it })
@@ -708,12 +704,14 @@ private fun PaymentDialog(app: AppState, shop: Shop?, total: BigDecimal, onClose
                             }
                         }
                     }
-                    if ((mode == "due" || mode == "split") && due.signum() > 0)
+                    if (creditOff && mode == "split" && due.signum() > 0)
+                        Text("Credit is switched off for this shop: take the full ${rupees(total)}.", color = Anylo.colors.danger)
+                    else if ((mode == "due" || mode == "split") && due.signum() > 0)
                         Text("${rupees(due)} will be kept as due" + if (hasPhone) " on ${cart.state.customer.phone}" else ". Enter the customer's mobile number above.",
                             color = if (hasPhone) Anylo.colors.warning else Anylo.colors.danger)
                     if (over) Text("Payments are more than the bill. Enter the bill amount; change is shown separately.", color = Anylo.colors.danger)
                     PrimaryButton(if (due.signum() > 0 && mode != "cash") "Save with ${rupees(due)} due" else "Save bill", { submit(null) },
-                        loading = busy, enabled = !over && (due.signum() == 0 || hasPhone))
+                        loading = busy, enabled = !over && (due.signum() == 0 || (hasPhone && !creditOff)))
                 }
             }
         }

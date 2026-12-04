@@ -75,7 +75,14 @@ fun PurchasesScreen(app: AppState, onBack: () -> Unit) {
     Screen("Purchases", onBack) {
         PrimaryButton("New purchase", { creating = true })
         rows?.items?.forEach { p ->
-            RowItem(p.supplierName + (p.billNo?.let { " · $it" } ?: ""), p.createdAt.take(10) + " · " + p.status.replaceFirstChar { it.uppercase() }, rs(p.total))
+            val paidNow = BigDecimal(p.paid)
+            val paidNote = when {
+                p.status != "posted" -> p.status.replaceFirstChar { it.uppercase() }
+                paidNow >= BigDecimal(p.total) -> "Paid in full"
+                paidNow.signum() > 0 -> "Paid ${rs(p.paid)} with the bill"
+                else -> "Not paid with the bill"
+            }
+            RowItem(p.supplierName + (p.billNo?.let { " · $it" } ?: ""), p.createdAt.take(10) + " · " + paidNote, rs(p.total))
         }
         if (rows?.items?.isEmpty() == true) Text("Enter the bills from your suppliers here. Stock goes up and item costs stay right.", color = Anylo.colors.text2)
     }
@@ -149,6 +156,7 @@ private fun NewPurchaseScreen(app: AppState, onDone: () -> Unit) {
         AnyloField("Their bill no. (optional)", billNo, { billNo = it })
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AnyloField("Search items", q, { q = it }, Modifier.weight(1f).onScanEnter({ q }, ::addCode))
+            VoiceSearchButton({ q = it.first() }, { error = it }, Modifier.size(56.dp))
             androidx.compose.material3.OutlinedIconButton(modifier = Modifier.size(56.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
                 border = androidx.compose.foundation.BorderStroke(1.dp, Anylo.colors.border), onClick = { scanNote = null; scanning = true }) {
                 Icon(Icons.Filled.QrCodeScanner, "Scan barcode")

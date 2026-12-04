@@ -79,7 +79,7 @@ private fun num(v: String) = v.toBigDecimalOrNull() ?: BigDecimal.ZERO
 
 private enum class Hub(val label: String, val permission: String) {
     Reports("Reports", "report.view"), Customers("Customers", "customer.view"), Cash("Cash & close day", "cash.view_today"), Expenses("Expenses", "expense.create"),
-    Labour("Labour", "labour.attendance"), Loans("Loans", "borrowing.manage"), Purchases("Purchases", "purchase.manage"),
+    Labour("Labour", "labour.attendance"), Loans("Loans", "borrowing.manage"), Purchases("Purchases", "purchase.manage"), Suppliers("Suppliers & what you owe", "purchase.view"),
     StockCount("Stock count", "stock.manage"), Approvals("Approvals", "approval.decide"),
 }
 
@@ -113,6 +113,7 @@ fun HomeHub(app: AppState, me: Me) {
         Hub.Loans -> { LoansScreen(app) { open = null }; return }
         Hub.Approvals -> { ApprovalsScreen(app) { open = null }; return }
         Hub.Purchases -> { PurchasesScreen(app) { open = null }; return }
+        Hub.Suppliers -> { SuppliersScreen(app) { open = null }; return }
         Hub.StockCount -> { StockCountScreen(app) { open = null }; return }
         null -> Unit
     }
@@ -145,7 +146,17 @@ fun HomeHub(app: AppState, me: Me) {
                 Stat("Average bill", rs(m.avgBillValue), Modifier.weight(1f))
             }
         }
-        cash?.let { Stat("Cash in drawer", rs(it.expected), Modifier.fillMaxWidth()) }
+        // Where the money is: drawer, UPI/bank, and what's owed both ways.
+        dash?.let { d ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Stat("Cash in drawer", rs(d.cashInHand), Modifier.weight(1f))
+                Stat("UPI & bank", rs(d.bankNet), Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (!app.featureOff("credit")) Stat("Customers owe you", rs(d.receivables), Modifier.weight(1f))
+                if (!app.featureOff("purchases")) Stat("You owe suppliers", rs(d.payables), Modifier.weight(1f))
+            }
+        } ?: cash?.let { Stat("Cash in drawer", rs(it.expected), Modifier.fillMaxWidth()) }
         goals.forEach { GoalRow(it) }
         Hub.entries.filter { app.can(it.permission) }.forEach { h ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Anylo.colors.surface).clickable { open = h }.padding(16.dp),
@@ -224,7 +235,10 @@ private fun CustomersScreen(app: AppState, onBack: () -> Unit) {
     openId?.let { CustomerScreen(app, it) { openId = null }; return }
     Screen("Customers", onBack) {
         page?.let { Text("${it.total} customers · ${rs(it.dueTotal)} to collect", color = Anylo.colors.text2) }
-        AnyloField("Search", q, { q = it }, hint = "Name, mobile or GSTIN")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AnyloField("Search", q, { q = it }, Modifier.weight(1f), hint = "Name, mobile or GSTIN")
+            VoiceSearchButton({ q = it.first() }, { q = "" })
+        }
         FilterChip(selected = due, onClick = { due = !due }, label = { Text("Has due") })
         page?.items?.forEach { c ->
             val b = num(c.balance)
@@ -291,7 +305,7 @@ private fun CollectDialog(app: AppState, c: CustomerDto, onClose: () -> Unit) {
                 done?.let { Text(it) } ?: run {
                     ErrorBanner(error)
                     AnyloField("Amount ₹", amount, { amount = it }, keyboard = KeyboardType.Decimal, hint = "Settles the oldest bills first.")
-                    Methods(method, listOf("cash", "upi", "card"), { method = it })
+                    Methods(method, listOf("cash", "upi", "card", "bank"), { method = it })
                 }
             }
         })

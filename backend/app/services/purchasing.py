@@ -511,7 +511,9 @@ def list_purchases(
     rows = _q(
         db,
         "SELECT p.id, p.supplier_invoice_no, p.supplier_invoice_date, p.grand_total, p.status, p.created_at, p.posted_at,"
-        " s.name AS supplier_name, (SELECT count(*) FROM purchase_lines l WHERE l.purchase_id = p.id) AS items"
+        " s.name AS supplier_name, (SELECT count(*) FROM purchase_lines l WHERE l.purchase_id = p.id) AS items,"
+        " (SELECT coalesce(sum(m.amount), 0) FROM payments m WHERE m.applies_to_type = 'purchase' AND m.applies_to_id = p.id"
+        "   AND m.status = 'confirmed') AS paid_with_bill"
         f" FROM purchases p JOIN suppliers s ON s.id = p.supplier_id WHERE {where} ORDER BY p.created_at DESC LIMIT :lim OFFSET :off",
         **p,
     ).mappings()

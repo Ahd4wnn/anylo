@@ -1,5 +1,6 @@
 package `in`.anylo.app.feature
 
+import `in`.anylo.app.core.voiceScore
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -78,6 +79,8 @@ internal object CatalogueCache {
     }
 }
 
+private const val NEW_CATEGORY = "__new__"
+
 private fun qty(s: String) = BigDecimal(s).stripTrailingZeros().toPlainString()
 private fun isLow(v: VariantDto) = BigDecimal(v.reorderLevel) > BigDecimal.ZERO && BigDecimal(v.stockQty) <= BigDecimal(v.reorderLevel)
 
@@ -91,6 +94,7 @@ fun ItemsScreen(app: AppState) {
     var lowOnly by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var scanning by remember { mutableStateOf(false) }
+    var bulk by remember { mutableStateOf(false) }
     val canManage = app.can("product.manage")
 
     suspend fun reload() {
@@ -101,6 +105,7 @@ fun ItemsScreen(app: AppState) {
     LaunchedEffect(editing) { if (editing == null) reload() }
 
     editing?.let { id -> ProductEditScreen(app, id.ifEmpty { null }) { editing = null }; return }
+    if (bulk) { BulkAddScreen(app) { bulk = false; scope.launch { reload() } }; return }
 
     val shown = all.filter { p ->
         (q.isBlank() || p.name.contains(q, true) || p.variants.any { it.sku?.contains(q, true) == true || it.barcode == q.trim() }) &&
@@ -109,7 +114,10 @@ fun ItemsScreen(app: AppState) {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 20.dp)) {
             Spacer(Modifier.height(20.dp))
-            Text("Items", style = MaterialTheme.typography.headlineMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Items", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                if (canManage) androidx.compose.material3.TextButton(onClick = { bulk = true }) { Text("Add many", fontWeight = FontWeight.SemiBold) }
+            }
             Text("${all.size} items", color = Anylo.colors.text2)
             Spacer(Modifier.height(12.dp))
             fun openCode(code: String) {
@@ -121,6 +129,11 @@ fun ItemsScreen(app: AppState) {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AnyloField("Search", q, { q = it }, Modifier.weight(1f).onScanEnter({ q }, ::openCode))
+                VoiceSearchButton({ heard ->
+                    // Show the item that sounds closest, or just what was heard.
+                    q = all.flatMap { p -> heard.map { p.name to voiceScore(it, p.name) } }.maxByOrNull { it.second }
+                        ?.takeIf { it.second >= 0.6 }?.first ?: heard.first()
+                }, { error = it }, Modifier.padding(top = 22.dp))
                 IconButton(onClick = { scanning = true }, modifier = Modifier.padding(top = 22.dp)) { Icon(Icons.Filled.QrCodeScanner, "Scan barcode") }
             }
             if (scanning) BarcodeScanner(continuous = false, onCode = ::openCode, onClose = { scanning = false })
@@ -165,9 +178,11 @@ fun ProductEditScreen(app: AppState, productId: String?, onDone: () -> Unit) {
     var unit by remember { mutableStateOf("NOS") }
     var hsn by remember { mutableStateOf("") }
     var rateId by remember { mutableStateOf<String?>(null) }
-    var track by remember { mutableStateOf(true) }
+    val stockOff = app.featureOff("stock")
+    var track by remember { mutableStateOf(!stockOff) }
     val variants = remember { mutableStateListOf(VariantDto()) }
     var scanFor by remember { mutableStateOf<Int?>(null) } // which variant's barcode the camera fills
+    var newCategory by remember { mutableStateOf(false) }
     var cats by remember { mutableStateOf(emptyList<CategoryDto>()) }
     var units by remember { mutableStateOf(emptyList<UnitDto>()) }
     var rates by remember { mutableStateOf(emptyList<RateDto>()) }
@@ -194,12 +209,15 @@ fun ProductEditScreen(app: AppState, productId: String?, onDone: () -> Unit) {
         ErrorBanner(error)
         Card {
             AnyloField("Item name", name, { name = it }, enabled = canManage)
-            Picker("Category", listOf(Option("", "No category")) + cats.map { Option(it.id, it.name) }, categoryId.orEmpty()) { categoryId = it.ifEmpty { null } }
+            Picker("Category", listOf(Option("", "No category")) + cats.map { Option(it.id, it.name) } +
+                (if (canManage) listOf(Option(NEW_CATEGORY, "+ New category")) else emptyList()), categoryId.orEmpty()) {
+                if (it == NEW_CATEGORY) newCategory = true else categoryId = it.ifEmpty { null }
+            }
             Picker("Sold in", units.map { Option(it.code, "${it.label} (${it.code})") }, unit) { unit = it }
             AnyloField("HSN code", hsn, { hsn = it.filter(Char::isDigit).take(8) }, keyboard = KeyboardType.Number, enabled = canManage)
             Picker("GST rate", listOf(Option("", "Not set")) + rates.map { Option(it.id, it.label) }, rateId.orEmpty()) { rateId = it.ifEmpty { null } }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Track stock", Modifier.weight(1f)); Switch(checked = track, onCheckedChange = { track = it }, enabled = canManage)
+                Text("Track stock", Modifier.weight(1f)); Switch(checked = track, onCheckedChange = { track = it }, enabled = canManage && !stockOff)
             }
         }
         variants.forEachIndexed { i, v ->
@@ -238,6 +256,22 @@ fun ProductEditScreen(app: AppState, productId: String?, onDone: () -> Unit) {
         }
     }
     adjusting?.let { v -> AdjustDialog(app, v, onClose = { adjusting = null; scope.launch { load() } }) }
+    if (newCategory) {
+        var catName by remember { mutableStateOf("") }
+        var catError by remember { mutableStateOf<String?>(null) }
+        androidx.compose.material3.AlertDialog(onDismissRequest = { newCategory = false }, title = { Text("New category") },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { newCategory = false }) { Text("Cancel") } },
+            confirmButton = {
+                androidx.compose.material3.TextButton(enabled = catName.isNotBlank(), onClick = {
+                    scope.launch {
+                        runCatching { app.session.catalogue.addCategory(`in`.anylo.app.core.NewCategoryReq(catName.trim())) }
+                            .onSuccess { c -> cats = (cats + c).sortedBy { it.name.lowercase() }; categoryId = c.id; newCategory = false }
+                            .onFailure { catError = app.session.messageOf(it) }
+                    }
+                }) { Text("Add") }
+            },
+            text = { AnyloField("Category name", catName, { catName = it }, error = catError, hint = "For example: Snacks, Vegetables, Shirts") })
+    }
     scanFor?.let { i -> BarcodeScanner(continuous = false, onCode = { code -> variants[i] = variants[i].copy(barcode = code) }, onClose = { scanFor = null }) }
 }
 
