@@ -93,7 +93,9 @@ export function ProductEditor() {
   const createCategory = useCreateCategory();
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const [p, setP] = useState<Omit<ProductIn, "variants">>({ name: "", unit_code: "NOS", track_stock: true, price_includes_tax: null });
+  const stockOff = useAuth((s) => !!s.me?.features_off.includes("stock"));
+  const [p, setP] = useState<Omit<ProductIn, "variants">>({ name: "", unit_code: "NOS", track_stock: !stockOff, price_includes_tax: null });
+  const [newCategory, setNewCategory] = useState<string | null>(null);
   const [rows, setRows] = useState<Row[]>([newRow()]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -116,11 +118,12 @@ export function ProductEditor() {
     setRow(key, { barcode });
   }
 
-  async function addCategory() {
-    const name = window.prompt("New category name")?.trim(); // ponytail: native prompt; swap for an inline combobox if owners find it clunky
+  async function addCategory(e: FormEvent) {
+    e.preventDefault();
+    const name = newCategory?.trim();
     if (!name) return;
-    try { const c = await createCategory.mutateAsync(name); set("category_id", c.id); }
-    catch (err) { setError(err instanceof ApiError ? err.message : "Couldn't add the category."); }
+    try { const c = await createCategory.mutateAsync(name); set("category_id", c.id); setNewCategory(null); }
+    catch (err) { setError(err instanceof ApiError ? err.message : "Couldn't add the category."); setNewCategory(null); }
   }
 
   async function save(e: FormEvent) {
@@ -197,7 +200,7 @@ export function ProductEditor() {
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <label htmlFor="cat" className="text-sm font-semibold">Category</label>
-                  {canManage && <button type="button" onClick={() => void addCategory()} className="text-sm font-semibold text-primary">+ New</button>}
+                  {canManage && <button type="button" onClick={() => setNewCategory("")} className="text-sm font-semibold text-primary">+ New category</button>}
                 </div>
                 <select id="cat" value={p.category_id ?? ""} onChange={(e) => set("category_id", e.target.value || null)} className="h-12 w-full rounded-md border border-border-strong bg-surface px-3">
                   <option value="">No category</option>
@@ -214,7 +217,7 @@ export function ProductEditor() {
             </div>
           </div>
           <div className="grid gap-x-8 sm:grid-cols-2">
-            <Toggle checked={p.track_stock} onChange={(v) => set("track_stock", v)} label="Track stock" hint="Off for services or items you don't count." />
+            {!stockOff && <Toggle checked={p.track_stock} onChange={(v) => set("track_stock", v)} label="Track stock" hint="Off for services or items you don't count." />}
             <Toggle checked={!!p.is_service} onChange={(v) => setP((x) => ({ ...x, is_service: v, track_stock: v ? false : x.track_stock }))} label="This is a service" hint="Repairs, alterations, delivery…" />
           </div>
         </Section>
@@ -285,6 +288,12 @@ export function ProductEditor() {
     </form>
     {/* Outside the product form: a form can't contain another form. */}
     <AdjustDialog variant={adjusting} unit={p.unit_code} onClose={() => setAdjusting(null)} />
+    <Dialog open={newCategory !== null} onClose={() => setNewCategory(null)} title="New category">
+      <form onSubmit={(e) => void addCategory(e)} className="space-y-4">
+        <Field label="Category name" value={newCategory ?? ""} onChange={(e) => setNewCategory(e.target.value)} placeholder="For example: Snacks, Vegetables, Shirts" autoFocus required />
+        <Button type="submit" className="w-full" loading={createCategory.isPending} disabled={!newCategory?.trim()}>Add category</Button>
+      </form>
+    </Dialog>
     </>
   );
 }

@@ -4,14 +4,14 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "@/api/client";
 import { useAuth } from "@/features/auth/store";
-import { BusinessForm, LogoAndUpiForm, TaxForm } from "@/features/settings/forms";
+import { BusinessForm, FeaturesForm, LogoAndUpiForm, TaxForm } from "@/features/settings/forms";
 import { AddStaffForm } from "@/features/settings/StaffPanel";
 import { useShop } from "@/features/shop/api";
 import { Button } from "@/ui/Button";
 import { Logo } from "@/ui/Logo";
 import { Section } from "@/ui/primitives";
 
-const STEPS = ["Business", "GST", "Logo & UPI", "Staff", "Items", "Done"];
+const STEPS = ["Business", "Features", "GST", "Logo & UPI", "Staff", "Items", "Done"];
 
 export function OnboardingPage() {
   const { data: shop } = useShop();
@@ -36,7 +36,8 @@ export function OnboardingPage() {
 
   if (!shop) return <div className="grid min-h-dvh place-items-center bg-bg text-text-2">Loading…</div>;
   const stepView = [
-    <BusinessForm key="b" shop={shop} onSaved={() => setStep(skipTax ? 2 : 1)} submitLabel="Save and continue" />,
+    <BusinessForm key="b" shop={shop} onSaved={next} submitLabel="Save and continue" />,
+    <FeaturesForm key="f" shop={shop} onSaved={() => setStep(skipTax ? 3 : 2)} submitLabel="Save and continue" firstTime />,
     <TaxForm key="t" shop={shop} onSaved={next} submitLabel="Save and continue" />,
     <LogoAndUpiForm key="l" shop={shop} onSaved={next} submitLabel="Save and continue" />,
     <Section key="s" title="Add your staff" description="Optional. Each salesperson gets their own login so every bill shows who made it."

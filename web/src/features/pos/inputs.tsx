@@ -121,12 +121,31 @@ type Recognition = { lang: string; maxAlternatives: number; onresult: (e: { resu
 const SpeechCtor = (globalThis as unknown as { webkitSpeechRecognition?: new () => Recognition; SpeechRecognition?: new () => Recognition }).SpeechRecognition
   ?? (globalThis as unknown as { webkitSpeechRecognition?: new () => Recognition }).webkitSpeechRecognition;
 
+/** Languages the browser's free speech service handles well for Indian shops; kept per device. */
+export const VOICE_LANGUAGES = [["en-IN", "English (India)"], ["ml-IN", "Malayalam"], ["hi-IN", "Hindi"], ["ta-IN", "Tamil"], ["kn-IN", "Kannada"]] as const;
+export const voiceLanguage = () => { try { return localStorage.getItem("anylo.voice_lang") ?? "en-IN"; } catch { return "en-IN"; } };
+
+export function VoiceLanguagePicker() {
+  const [lang, setLang] = useState(voiceLanguage);
+  if (!SpeechCtor) return null;
+  return (
+    <label className="block space-y-1.5 rounded-xl border border-border bg-surface p-5">
+      <span className="block text-lg font-semibold">Voice search</span>
+      <span className="block text-sm text-text-2">The language you speak item names in, on this device. English works best when your items are named in English.</span>
+      <select value={lang} aria-label="Voice search language" className="mt-2 h-12 w-full rounded-md border border-border-strong bg-surface px-3"
+        onChange={(e) => { setLang(e.target.value); try { localStorage.setItem("anylo.voice_lang", e.target.value); } catch { /* storage blocked */ } }}>
+        {VOICE_LANGUAGES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+    </label>
+  );
+}
+
 export function VoiceButton({ onText }: { onText: (t: string) => void }) {
   const [listening, setListening] = useState(false);
   if (!SpeechCtor) return null;
   const start = () => {
     const r = new SpeechCtor();
-    r.lang = "en-IN";
+    r.lang = voiceLanguage();
     r.maxAlternatives = 1;
     r.onresult = (e) => onText(e.results[0][0].transcript);
     r.onerror = () => setListening(false);

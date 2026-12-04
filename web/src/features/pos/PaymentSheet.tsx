@@ -3,6 +3,7 @@ import QRCode from "qrcode";
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "@/api/client";
 import { FormError } from "@/features/auth/AuthShell";
+import { useAuth } from "@/features/auth/store";
 import { usePrinter } from "@/features/printer/store";
 import { useShop } from "@/features/shop/api";
 import { formatINR } from "@/lib/money";
@@ -69,6 +70,7 @@ export function PaymentSheet({ open, total, onClose, buildBody }: {
 }) {
   const cart = useCart();
   const { data: shop } = useShop();
+  const creditOff = useAuth((s) => !!s.me?.features_off.includes("credit"));
   const printer = usePrinter();
   const [mode, setMode] = useState<Mode>("cash");
   const [received, setReceived] = useState("");
@@ -130,7 +132,7 @@ export function PaymentSheet({ open, total, onClose, buildBody }: {
       ) : (
         <div className="space-y-5">
           <div className="grid grid-cols-5 gap-1.5" role="radiogroup" aria-label="Payment method">
-            {MODES.map(({ m, label }) => (
+            {MODES.filter(({ m }) => m !== "due" || !creditOff).map(({ m, label }) => (
               <button key={m} role="radio" aria-checked={mode === m} onClick={() => setMode(m)}
                 className={`h-11 rounded-lg border text-sm font-semibold ${mode === m ? "border-primary bg-primary-soft text-on-primary-soft" : "border-border hover:bg-surface-2"}`}>{label}</button>
             ))}
@@ -158,7 +160,8 @@ export function PaymentSheet({ open, total, onClose, buildBody }: {
                 </output></div>
             </div>
           )}
-          {due > 0 && (mode === "due" || mode === "split") && (
+          {creditOff && due > 0 && mode === "split" && <p className="font-medium text-danger">Credit is switched off for this shop: take the full amount.</p>}
+          {!creditOff && due > 0 && (mode === "due" || mode === "split") && (
             <label className="block">
               <span className="mb-1.5 block text-sm font-semibold">Customer mobile (needed for due)</span>
               <input value={cart.customer.phone} inputMode="numeric" autoComplete="tel" placeholder="98xxxxxxxx"
@@ -186,7 +189,7 @@ export function PaymentSheet({ open, total, onClose, buildBody }: {
           {over && <p className="text-sm text-danger">Payments are more than the bill. Enter the bill amount; change is shown separately.</p>}
           {/* Pinned to the bottom of the popup so the main action is visible even on short screens. */}
           <div className="sticky -bottom-6 -mx-6 -mb-6 border-t border-border bg-surface px-6 pb-6 pt-4">
-            <Button className="w-full" size="xl" loading={busy} disabled={over || (due > 0 && !hasPhone)} onClick={() => void submit()}>
+            <Button className="w-full" size="xl" loading={busy} disabled={over || (due > 0 && (!hasPhone || creditOff))} onClick={() => void submit()}>
               {due > 0 && mode !== "cash" ? `Save with ${formatINR(r2(due), { always: true })} due` : "Save bill"}
             </Button>
           </div>

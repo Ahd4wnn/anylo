@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowDown, ArrowUp, Download } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "@/api/client";
+import { useAuth } from "@/features/auth/store";
 import { formatINR } from "@/lib/money";
 import { Button } from "@/ui/Button";
 import { Badge, PageHeader, useToast } from "@/ui/primitives";
@@ -120,6 +121,7 @@ export function DashboardPage() {
   const [[from, to], setRange] = useState(presetRange("today"));
   const { data: d } = useQuery({ queryKey: ["dashboard", from, to], queryFn: () => api<Dashboard>(`/dashboard?from=${from}&to=${to}`), placeholderData: keepPreviousData });
   const n = (m: Metrics, k: keyof Metrics) => Number(m[k]);
+  const featuresOff = useAuth((st) => st.me?.features_off ?? []);
   return (
     <>
       <PageHeader title="Dashboard" description="How the shop is doing. Every number is compared with the same length of time just before."
@@ -145,6 +147,11 @@ export function DashboardPage() {
             <Tile label="Collections" value={rupees(d.current.collections)} sub={<Delta now={n(d.current, "collections")} before={n(d.previous, "collections")} />} />
             <Tile label="Customers owe you" value={rupees(d.receivables)} sub={<Link to="/app/reports/receivables" className="text-xs font-semibold text-primary hover:underline">See who</Link>} />
             <Tile label="Cash in drawer" value={rupees(d.cash_in_hand)} sub={<span className="text-xs text-text-2">Stock worth {rupees(d.stock_value)}</span>} />
+          </div>
+          {/* Where the money is right now: UPI/bank alongside the drawer, and what you owe. */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Tile label="UPI & bank" value={rupees(d.bank_net)} sub={<span className="text-xs text-text-2">Received minus paid, by UPI, card or bank</span>} />
+            {!featuresOff.includes("purchases") && <Tile label="You owe suppliers" value={rupees(d.payables)} sub={<Link to="/app/purchases/suppliers" className="text-xs font-semibold text-primary hover:underline">See suppliers</Link>} />}
           </div>
           <section className="rounded-xl border border-border bg-surface p-5" aria-label="Sales trend">
             <h2 className="mb-3 font-semibold">Sales {d.grain === "week" ? "by week" : "by day"}</h2>

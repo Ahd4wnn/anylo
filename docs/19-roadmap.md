@@ -221,6 +221,19 @@ Notes (M6 as built):
 - GST: GSTR-1 (B2B, B2CL, B2CS with returns netted, CDNR, CDNUR, HSN B2B/B2C, docs, nil), GSTR-3B from the same data, CMP-08. Excel in the offline-tool layout; portal JSON not yet.
 - Business workbook (21 sheets, Anylo colours, banded rows, formula totals, charts, attendance register in green/amber/red). Goal-tracker workbook and large-export jobs not yet.
 
+## Phone feedback round (Dec 2026)
+
+- [x] Keyboard never hides a field (padding once at the app root; tabs hide while typing)
+- [x] Own camera scanner (CameraX + ML Kit bundled, no Google Play services needed): continuous scanning on Sell, Purchase, Stock count; torch; scanner guns on every search box
+- [x] Voice search on Sell, Items, Purchase, Customers (free Google speech; English, Malayalam, Hindi, Tamil, Kannada; keyboard mic as fallback). Web Sell uses the browser's speech with the same language choice
+- [x] Add many items on the phone (rows → same import as the web, dry run first) and import an Excel/CSV file from the phone, with the template
+- [x] Switch parts off per shop (`settings.features_off`: stock, purchases, credit, gst) in onboarding and Settings; permissions trimmed in `/me`, refused by the API (`feature.off`); stock off stops tracking; credit off means full payment
+- [x] Stock count: search, filters, quick per-line updates, confirm before post, cancel
+- [x] New category from inside the product editor (Android and web)
+- [x] Purchases: bill total with GST, paid by Cash / UPI (/ bank on web) and live Due; supplier payments named on the cash screen and day book; Suppliers screen on Android to see and pay what's owed; money card (cash, UPI & bank, customers owe, you owe suppliers)
+- [x] Fix: opening stock entered without a cost no longer halves an item's cost on the next purchase (the "51.28" report)
+- Dropped on request: prefilling a new purchase line from the last purchase.
+
 ## M7 · Subscription, AI manager, WhatsApp, admin, launch hardening
 
 

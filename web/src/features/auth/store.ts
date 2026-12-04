@@ -10,6 +10,7 @@ export interface Me {
   subscription: { status: string; trial_ends_at: string; days_left: number | null; read_only: boolean } | null;
   permissions: string[];
   impersonating: boolean;
+  features_off: string[];
   shop_active: boolean;
 }
 

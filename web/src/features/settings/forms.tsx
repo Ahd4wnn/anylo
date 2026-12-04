@@ -200,3 +200,58 @@ export function LogoAndUpiForm({ shop, onSaved, submitLabel = "Save" }: { shop: 
     </form>
   );
 }
+
+
+const FEATURES = [
+  { key: "stock", title: "Stock tracking", text: "Count stock, warn when low, stock counts. Off for services or loose vegetables and fruit." },
+  { key: "purchases", title: "Purchases & suppliers", text: "Enter supplier bills, track what you owe them, restock." },
+  { key: "credit", title: "Credit (money due)", text: "Let customers pay later and collect dues. Off means every bill is paid in full." },
+  { key: "gst", title: "GST reports", text: "GSTR-1, GSTR-3B and CMP-08 for filing. Bills keep GST either way." },
+] as const;
+
+/** Parts of Anylo a shop can switch off (shops.settings.features_off). The server hides and refuses them. */
+export function FeaturesForm({ shop, onSaved, submitLabel = "Save", firstTime = false }: { shop: Shop; onSaved?: () => void; submitLabel?: string; firstTime?: boolean }) {
+  const patch = usePatchShop();
+  const refreshMe = useAuth((s) => s.refreshMe);
+  const toast = useToast((s) => s.show);
+  const stored = shop.settings.features_off as string[] | undefined;
+  // First time: suggest from the kind of shop.
+  const initial = stored ?? (firstTime ? [...(shop.business_type === "produce" ? ["stock"] : []), ...(shop.tax.gst_scheme === "unregistered" ? ["gst"] : [])] : []);
+  const [off, setOff] = useState<string[]>(initial);
+  const [askRestore, setAskRestore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const changed = firstTime || [...off].sort().join() !== [...(stored ?? [])].sort().join();
+
+  async function save(restore: boolean) {
+    setError(null);
+    try {
+      await patch.mutateAsync({ settings: { features_off: off, ...(restore ? { restore_stock_tracking: true } : {}) } });
+      await refreshMe();
+      toast("Saved");
+      onSaved?.();
+    } catch (err) { setError(errMsg(err)); }
+  }
+  return (
+    <Section title={firstTime ? "What do you need?" : "Parts of Anylo"} description="Switch off what your shop doesn't use. It disappears from the app; turn it back on here any time."
+      footer={<Button size="md" loading={patch.isPending} disabled={!changed}
+        onClick={() => (stored?.includes("stock") && !off.includes("stock") ? setAskRestore(true) : void save(false))}>{submitLabel}</Button>}>
+      <FormError message={error} />
+      <div className="space-y-4">
+        {FEATURES.map((f) => (
+          <Toggle key={f.key} checked={!off.includes(f.key)} label={f.title} hint={f.text}
+            onChange={(on) => setOff(on ? off.filter((k) => k !== f.key) : [...off, f.key])} />
+        ))}
+      </div>
+      {askRestore && (
+        <div className="rounded-lg border border-border bg-surface-2 p-4">
+          <p className="font-semibold">Track stock again for all your items?</p>
+          <p className="mt-1 text-sm text-text-2">Their old quantities come back as they were.</p>
+          <div className="mt-3 flex gap-2">
+            <Button size="md" onClick={() => { setAskRestore(false); void save(true); }}>All items</Button>
+            <Button size="md" variant="secondary" onClick={() => { setAskRestore(false); void save(false); }}>Only new items</Button>
+          </div>
+        </div>
+      )}
+    </Section>
+  );
+}

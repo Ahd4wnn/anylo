@@ -13,7 +13,7 @@ export interface Goal {
 }
 export interface Dashboard {
   from: string; to: string; grain: "day" | "week"; current: Metrics; previous: Metrics;
-  receivables: string; payables: string; stock_value: string; cash_in_hand: string;
+  receivables: string; payables: string; stock_value: string; cash_in_hand: string; bank_net: string;
   trend: { date: string; sales: string; profit: string }[];
   payment_mix: { method: string; amount: string }[];
   top_by_revenue: { name: string; qty: string; revenue: string; profit: string }[];

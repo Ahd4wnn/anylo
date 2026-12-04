@@ -31,8 +31,8 @@ export function PurchaseEditor() {
   const [billDate, setBillDate] = useState(todayIso());
   const [itc, setItc] = useState(true);
   const [lines, setLines] = useState<Line[]>([]);
-  const [paidNow, setPaidNow] = useState("");
-  const [method, setMethod] = useState("cash");
+  // Paid with the bill, by method; whatever is left is owed to the supplier.
+  const [paid, setPaid] = useState<Record<string, string>>({ cash: "", upi: "", bank: "" });
   const [q, setQ] = useState("");
   const [addingSupplier, setAddingSupplier] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -75,12 +75,15 @@ export function PurchaseEditor() {
     } catch { return null; }
   }, [lines, inter, ready]);
 
+  const paidTotal = Object.values(paid).reduce((a, v) => a + (Number(v) || 0), 0);
+  const due = totals ? Number(totals.grandTotal.toFixed(2)) - paidTotal : null;
+
   async function save(post: boolean) {
     setBusy(true); setError(null);
     const body = {
       supplier_id: supplierId, supplier_invoice_no: billNo.trim() || null, supplier_invoice_date: billDate || null, itc_eligible: itc, post,
       lines: lines.map((l) => ({ variant_id: l.variantId, qty: l.qty, unit_cost: l.cost, discount: l.discount || "0" })),
-      paid: post && Number(paidNow) > 0 ? [{ method, amount: paidNow }] : [], idempotency_key: key,
+      paid: post ? Object.entries(paid).filter(([, v]) => Number(v) > 0).map(([m, amount]) => ({ method: m, amount })) : [], idempotency_key: key,
     };
     try {
       const p = await api<Purchase>(editId ? `/purchases/${editId}` : "/purchases", { method: editId ? "PUT" : "POST", json: body });
@@ -155,13 +158,24 @@ export function PurchaseEditor() {
             <div className="flex gap-6 text-lg font-bold"><dt>Total</dt><dd>{rupees(totals.grandTotal.toFixed(2))}</dd></div>
           </> : <p className="text-text-2">{lines.length ? "Enter the rate for every item." : "Add items from the supplier's bill."}</p>}
         </dl>
-        <div className="flex flex-wrap items-center gap-2">
-          <input value={paidNow} onChange={(e) => setPaidNow(e.target.value.replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder="Paid now ₹ (optional)" aria-label="Paid now" className={`${cell} w-44`} />
-          <select value={method} onChange={(e) => setMethod(e.target.value)} aria-label="Paid by" className={cell}>
-            {["cash", "upi", "bank", "cheque"].map((m) => <option key={m} value={m}>{m.toUpperCase()}</option>)}
-          </select>
-          <Button variant="secondary" size="md" disabled={!supplierId || !ready} loading={busy} onClick={() => void save(false)}>Save draft</Button>
-          <Button size="md" disabled={!supplierId || !ready} loading={busy} onClick={() => void save(true)}>Post · stock in</Button>
+        <div className="space-y-2">
+          <p className="text-sm font-semibold">Paid now</p>
+          <div className="flex flex-wrap items-center gap-2">
+            {(["cash", "upi", "bank"] as const).map((m) => (
+              <input key={m} value={paid[m]} onChange={(e) => setPaid({ ...paid, [m]: e.target.value.replace(/[^\d.]/g, "") })} inputMode="decimal"
+                placeholder={`${m === "bank" ? "Bank/cheque" : m.toUpperCase()} ₹`} aria-label={`Paid by ${m}`} className={`${cell} w-32`} />
+            ))}
+            {totals && <Button variant="ghost" size="md" onClick={() => setPaid({ cash: totals.grandTotal.toFixed(2), upi: "", bank: "" })}>All cash</Button>}
+          </div>
+          {due !== null && (
+            <p className={`text-sm font-medium ${due < 0 ? "text-danger" : due > 0 ? "text-warning" : "text-success"}`}>
+              {due < 0 ? `Paid is ${rupees(Math.abs(due).toFixed(2))} more than the bill` : due > 0 ? `Due to ${supplier?.name ?? "the supplier"}: ${rupees(due.toFixed(2))}` : "Fully paid"}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" size="md" disabled={!supplierId || !ready} loading={busy} onClick={() => void save(false)}>Save draft</Button>
+            <Button size="md" disabled={!supplierId || !ready || (due !== null && due < 0)} loading={busy} onClick={() => void save(true)}>Post · stock in</Button>
+          </div>
         </div>
       </div>
       <Dialog open={addingSupplier} onClose={() => setAddingSupplier(false)} title="Add supplier">
