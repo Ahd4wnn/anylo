@@ -1,5 +1,7 @@
 package `in`.anylo.app.feature
 
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -175,6 +177,7 @@ fun OnboardingScreen(app: AppState, me: Me) {
 
 private enum class Tab(val label: String, val icon: ImageVector) { Home("Home", Icons.Filled.Home), Sell("Sell", Icons.Filled.ShoppingCart), Sales("Sales", Icons.AutoMirrored.Filled.ReceiptLong), Items("Items", Icons.Filled.Inventory2), Settings("Settings", Icons.Filled.Settings) }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun Shell(app: AppState, me: Me) {
     var tab by remember { mutableStateOf(Tab.Home) }
@@ -188,7 +191,8 @@ fun Shell(app: AppState, me: Me) {
                 Tab.Sales -> SalesScreen(app)
             }
         }
-        NavigationBar(containerColor = Anylo.colors.surface) {
+        // Typing needs the room more than the tabs do.
+        if (!WindowInsets.isImeVisible) NavigationBar(containerColor = Anylo.colors.surface) {
             Tab.entries.forEach { t ->
                 NavigationBarItem(selected = tab == t, onClick = { tab = t }, icon = { Icon(t.icon, null) }, label = { Text(t.label) })
             }

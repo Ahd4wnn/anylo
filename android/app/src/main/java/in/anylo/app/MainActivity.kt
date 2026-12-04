@@ -7,6 +7,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,9 @@ class MainActivity : AppCompatActivity() {
             AnyloTheme {
                 val app: AppState = viewModel(factory = factory)
                 val auth by app.auth.collectAsStateWithLifecycle()
+                // Edge-to-edge means the window no longer shrinks for the keyboard: pad once here so every
+                // screen scrolls its focused field above the keyboard.
+                Box(Modifier.fillMaxSize().background(Anylo.colors.bg).imePadding()) {
                 // Same routing rules as the web Gate (web/src/main.tsx).
                 when (val a = auth) {
                     AuthState.Loading -> Box(Modifier.fillMaxSize().background(Anylo.colors.bg), Alignment.Center) { CircularProgressIndicator(color = Anylo.colors.brand) }
@@ -51,6 +55,7 @@ class MainActivity : AppCompatActivity() {
                         a.me.activeShopId != null && !a.me.onboardingCompleted && "shop.settings" in a.me.permissions -> OnboardingScreen(app, a.me)
                         else -> Shell(app, a.me)
                     }
+                }
                 }
             }
         }

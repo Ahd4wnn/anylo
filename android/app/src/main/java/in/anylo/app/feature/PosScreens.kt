@@ -195,6 +195,8 @@ fun PosScreen(app: AppState) {
     val prefs = remember { ctx.getSharedPreferences("anylo_pos", Context.MODE_PRIVATE) }
     var view by remember { mutableStateOf(runCatching { ItemView.valueOf(prefs.getString("view", null)!!) }.getOrDefault(ItemView.Grid)) }
     var viewMenu by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
+    var scanned by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) {
         runCatching { app.session.catalogue.products(null).items }.onSuccess { products = it; CatalogueCache.save(app, ctx, it) }
@@ -237,6 +239,12 @@ fun PosScreen(app: AppState) {
         }
     }
 
+    val cameraForSnap = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) runCatching { snap.launch(null) }.onFailure { message = "Couldn't open the camera." } else message = "Allow the camera to snap items."
+    }
+    if (scanning) BarcodeScanner(continuous = true, onCode = { scanned++; addCode(it) }, onClose = { scanning = false },
+        status = message?.let { "$it · $scanned scanned" })
+
     val scheme = shop?.tax?.scheme ?: "regular"
     val totals = cart.totals(scheme)
     val count = cart.state.lines.size
@@ -246,23 +254,24 @@ fun PosScreen(app: AppState) {
     } else Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                q, { q = it }, Modifier.weight(1f).onPreviewKeyEvent {
-                    // Hardware scanners end with Enter; treat it as "add this code".
-                    if (it.key == Key.Enter && it.type == KeyEventType.KeyUp && q.isNotBlank()) { addCode(q.trim()); true } else false
-                },
+                q, { q = it }, Modifier.weight(1f).onScanEnter({ q }, ::addCode),
                 placeholder = { Text("Search or scan") }, singleLine = true, shape = RoundedCornerShape(12.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { if (q.isNotBlank()) addCode(q.trim()) }),
                 colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Anylo.colors.surface, unfocusedContainerColor = Anylo.colors.surface,
                     focusedBorderColor = Anylo.colors.primary, unfocusedBorderColor = Anylo.colors.border),
             )
-            IconButton(onClick = { scanBarcode(ctx, ::addCode) { message = it } }) { Icon(Icons.Filled.QrCodeScanner, "Scan barcode") }
+            IconButton(onClick = { scanned = 0; scanning = true }) { Icon(Icons.Filled.QrCodeScanner, "Scan barcode") }
             IconButton(onClick = {
                 runCatching { voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN").putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)) }
                     .onFailure { message = "Voice search isn't available on this phone." }
             }) { Icon(Icons.Filled.Mic, "Search by voice") }
-            if (app.can("product.snap")) IconButton(onClick = { runCatching { snap.launch(null) }.onFailure { message = "Couldn't open the camera." } }) { Icon(Icons.Filled.CameraAlt, "Snap and find") }
+            if (app.can("product.snap")) IconButton(onClick = {
+                // The app declares the camera (for scanning), so Android wants it granted before a photo too.
+                if (hasCamera(ctx)) runCatching { snap.launch(null) }.onFailure { message = "Couldn't open the camera." }
+                else cameraForSnap.launch(android.Manifest.permission.CAMERA)
+            }) { Icon(Icons.Filled.CameraAlt, "Snap and find") }
         }
         val cats = products.mapNotNull { it.categoryName }.distinct().sorted()
         Row(verticalAlignment = Alignment.CenterVertically) {

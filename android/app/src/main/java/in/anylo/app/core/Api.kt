@@ -57,6 +57,7 @@ import retrofit2.http.Query
     val id: String, val name: String, @SerialName("business_type") val businessType: String,
     val phone: String? = null, @SerialName("address_line1") val address: String? = null,
     val city: String? = null, val pincode: String? = null, @SerialName("state_name") val stateName: String,
+    @SerialName("state_code") val stateCode: String? = null,
     @SerialName("upi_vpa") val upi: String? = null, @SerialName("upi_payee_name") val upiPayeeName: String? = null,
     @SerialName("logo_url") val logoUrl: String? = null, val tax: TaxProfile,
 )
@@ -291,7 +292,10 @@ interface MoneyApi {
 
 // --- M5: suppliers, purchases, stock counts (backend/app/schemas/purchasing.py) ---
 
-@Serializable data class SupplierDto(val id: String, val name: String, val phone: String? = null, val balance: String = "0")
+@Serializable data class SupplierDto(
+    val id: String, val name: String, val phone: String? = null, val balance: String = "0",
+    @SerialName("state_code") val stateCode: String? = null, val gstin: String? = null,
+)
 @Serializable data class SupplierPage(val items: List<SupplierDto>, val payable: String)
 @Serializable data class SupplierReq(val name: String, val phone: String? = null)
 @Serializable data class PurchaseRowDto(
@@ -323,7 +327,8 @@ interface PurchasingApi {
     @GET("stock-counts") suspend fun counts(): List<CountRowDto>
     @POST("stock-counts") suspend fun startCount(@Body b: CountReq): CountDto
     @GET("stock-counts/{id}") suspend fun count(@Path("id") id: String): CountDto
-    @POST("stock-counts/{id}/lines") suspend fun countLine(@Path("id") id: String, @Body b: CountLineReq): JsonElement
+    @POST("stock-counts/{id}/lines") suspend fun countLine(@Path("id") id: String, @Body b: CountLineReq): CountLineDto
+    @POST("stock-counts/{id}/cancel") suspend fun cancelCount(@Path("id") id: String)
     @POST("stock-counts/{id}/post") suspend fun postCount(@Path("id") id: String): CountDto
 }
 

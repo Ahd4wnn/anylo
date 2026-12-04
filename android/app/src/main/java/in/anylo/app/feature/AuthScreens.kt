@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -51,7 +50,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun AuthScaffold(content: @Composable () -> Unit) {
     val c = Anylo.colors
-    Column(Modifier.fillMaxSize().background(c.bg).verticalScroll(rememberScrollState()).imePadding()) {
+    Column(Modifier.fillMaxSize().background(c.bg).verticalScroll(rememberScrollState())) {
         Column(Modifier.fillMaxWidth().background(c.tint).statusBarsPadding().padding(24.dp)) {
             Logo(36)
             Spacer(Modifier.height(28.dp))

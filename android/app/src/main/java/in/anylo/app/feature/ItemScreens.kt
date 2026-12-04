@@ -48,7 +48,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import `in`.anylo.app.AppState
 import `in`.anylo.app.core.AdjustReq
 import `in`.anylo.app.core.CategoryDto
@@ -79,13 +78,6 @@ internal object CatalogueCache {
     }
 }
 
-/** Google's code scanner: no camera permission or camera code in our app. Calls back with the raw value. */
-fun scanBarcode(ctx: Context, onCode: (String) -> Unit, onError: (String) -> Unit) {
-    GmsBarcodeScanning.getClient(ctx).startScan()
-        .addOnSuccessListener { it.rawValue?.let(onCode) }
-        .addOnFailureListener { onError("Couldn't open the scanner on this phone.") }
-}
-
 private fun qty(s: String) = BigDecimal(s).stripTrailingZeros().toPlainString()
 private fun isLow(v: VariantDto) = BigDecimal(v.reorderLevel) > BigDecimal.ZERO && BigDecimal(v.stockQty) <= BigDecimal(v.reorderLevel)
 
@@ -98,6 +90,7 @@ fun ItemsScreen(app: AppState) {
     var q by remember { mutableStateOf("") }
     var lowOnly by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var scanning by remember { mutableStateOf(false) }
     val canManage = app.can("product.manage")
 
     suspend fun reload() {
@@ -119,18 +112,18 @@ fun ItemsScreen(app: AppState) {
             Text("Items", style = MaterialTheme.typography.headlineMedium)
             Text("${all.size} items", color = Anylo.colors.text2)
             Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AnyloField("Search", q, { q = it }, Modifier.weight(1f))
-                IconButton(onClick = {
-                    scanBarcode(ctx, { code ->
-                        scope.launch {
-                            runCatching { app.session.catalogue.lookup(code) }
-                                .onSuccess { editing = it.product.id }
-                                .onFailure { q = code; error = "No item has barcode $code." }
-                        }
-                    }, { error = it })
-                }, modifier = Modifier.padding(top = 22.dp)) { Icon(Icons.Filled.QrCodeScanner, "Scan barcode") }
+            fun openCode(code: String) {
+                scope.launch {
+                    runCatching { app.session.catalogue.lookup(code) }
+                        .onSuccess { editing = it.product.id; q = "" }
+                        .onFailure { q = code; error = "No item has barcode $code." }
+                }
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AnyloField("Search", q, { q = it }, Modifier.weight(1f).onScanEnter({ q }, ::openCode))
+                IconButton(onClick = { scanning = true }, modifier = Modifier.padding(top = 22.dp)) { Icon(Icons.Filled.QrCodeScanner, "Scan barcode") }
+            }
+            if (scanning) BarcodeScanner(continuous = false, onCode = ::openCode, onClose = { scanning = false })
             Row(Modifier.padding(vertical = 8.dp)) { FilterChip(selected = lowOnly, onClick = { lowOnly = !lowOnly }, label = { Text("Low stock") }) }
             ErrorBanner(error)
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
@@ -174,6 +167,7 @@ fun ProductEditScreen(app: AppState, productId: String?, onDone: () -> Unit) {
     var rateId by remember { mutableStateOf<String?>(null) }
     var track by remember { mutableStateOf(true) }
     val variants = remember { mutableStateListOf(VariantDto()) }
+    var scanFor by remember { mutableStateOf<Int?>(null) } // which variant's barcode the camera fills
     var cats by remember { mutableStateOf(emptyList<CategoryDto>()) }
     var units by remember { mutableStateOf(emptyList<UnitDto>()) }
     var rates by remember { mutableStateOf(emptyList<RateDto>()) }
@@ -218,7 +212,7 @@ fun ProductEditScreen(app: AppState, productId: String?, onDone: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AnyloField("Barcode", v.barcode.orEmpty(), { variants[i] = v.copy(barcode = it.trim().ifBlank { null }) }, Modifier.weight(1f), enabled = canManage)
                     if (canManage) {
-                        IconButton(onClick = { scanBarcode(ctx, { variants[i] = variants[i].copy(barcode = it) }, { error = it }) }, Modifier.padding(top = 22.dp)) { Icon(Icons.Filled.QrCodeScanner, "Scan barcode") }
+                        IconButton(onClick = { scanFor = i }, Modifier.padding(top = 22.dp)) { Icon(Icons.Filled.QrCodeScanner, "Scan barcode") }
                         IconButton(onClick = { scope.launch { runCatching { app.session.catalogue.generateBarcode().barcode }.onSuccess { variants[i] = variants[i].copy(barcode = it) } } }, Modifier.padding(top = 22.dp)) { Icon(Icons.Filled.AutoFixHigh, "Make a barcode") }
                     }
                 }
@@ -244,6 +238,7 @@ fun ProductEditScreen(app: AppState, productId: String?, onDone: () -> Unit) {
         }
     }
     adjusting?.let { v -> AdjustDialog(app, v, onClose = { adjusting = null; scope.launch { load() } }) }
+    scanFor?.let { i -> BarcodeScanner(continuous = false, onCode = { code -> variants[i] = variants[i].copy(barcode = code) }, onClose = { scanFor = null }) }
 }
 
 @Composable
