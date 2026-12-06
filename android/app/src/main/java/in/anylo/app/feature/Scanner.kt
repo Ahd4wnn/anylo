@@ -67,9 +67,8 @@ import java.util.concurrent.Executors
 
 /**
  * Our own camera scanner (CameraX + ML Kit's bundled model): works without Google Play services.
- * [continuous] keeps the camera open and reports every new code (the same code is ignored for 1.5 s),
- * so a shelf or a purchase can be scanned without reopening anything. [status] is shown under the view,
- * e.g. "Added Rice · 12 scanned".
+ * [continuous] keeps the camera open; after each code it waits [SCAN_GAP_MS] before reading the next one,
+ * so one packet held in view isn't added twice. [status] is shown under the view, e.g. "Added Rice".
  */
 @Composable
 fun BarcodeScanner(continuous: Boolean, onCode: (String) -> Unit, onClose: () -> Unit, status: String? = null) {
@@ -80,11 +79,13 @@ fun BarcodeScanner(continuous: Boolean, onCode: (String) -> Unit, onClose: () ->
     LaunchedEffect(Unit) { if (!allowed) ask.launch(Manifest.permission.CAMERA) }
     val report by rememberUpdatedState(onCode)
     var torch by remember { mutableStateOf(false) }
+    var waiting by remember { mutableStateOf(false) }
+    LaunchedEffect(waiting) { if (waiting) { kotlinx.coroutines.delay(SCAN_GAP_MS); waiting = false } }
     var control by remember { mutableStateOf<androidx.camera.core.CameraControl?>(null) }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            if (allowed) CameraPreview(onCode = { code -> feedback(ctx); report(code); if (!continuous) onClose() }, onReady = { control = it }, continuous = continuous)
+            if (allowed) CameraPreview(onCode = { code -> scanFeedback(ctx); waiting = true; report(code); if (!continuous) onClose() }, onReady = { control = it }, continuous = continuous)
             else Text(if (denied) "Allow the camera in Settings to scan barcodes." else "Asking for the camera…",
                 Modifier.align(Alignment.Center).padding(24.dp), color = Color.White)
             // Aim box
@@ -98,7 +99,9 @@ fun BarcodeScanner(continuous: Boolean, onCode: (String) -> Unit, onClose: () ->
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = .6f)).navigationBarsPadding().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(status ?: if (continuous) "Point at each barcode. Keep going, then tap Done." else "Point at a barcode.",
-                    color = Color.White, fontWeight = FontWeight.Medium)
+                    color = Color.White, fontWeight = FontWeight.SemiBold, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                if (continuous) Text(if (waiting) "Wait… next item in 2 seconds" else "Ready for the next item",
+                    color = if (waiting) Color(0xFFFFD27A) else Color(0xFF8BE3A4), fontWeight = FontWeight.Medium)
                 if (continuous) PrimaryButton("Done", onClose, Modifier.fillMaxWidth())
             }
         }
@@ -129,8 +132,8 @@ private fun CameraPreview(onCode: (String) -> Unit, onReady: (androidx.camera.co
                     .addOnSuccessListener { codes ->
                         val code = codes.firstNotNullOfOrNull { it.rawValue?.trim()?.takeIf(String::isNotEmpty) } ?: return@addOnSuccessListener
                         val now = System.currentTimeMillis()
-                        // The same label stays in view for a while: count it once, not every frame.
-                        if (code == last.first && now - last.second < 1500) return@addOnSuccessListener
+                        // A packet stays in view for a while: after any code, pause so it isn't counted twice.
+                        if (now - last.second < SCAN_GAP_MS) return@addOnSuccessListener
                         last = code to now
                         if (!continuous) done = true
                         ContextCompat.getMainExecutor(c).execute { emit(code) }
@@ -147,11 +150,17 @@ private fun CameraPreview(onCode: (String) -> Unit, onReady: (androidx.camera.co
     })
 }
 
+const val SCAN_GAP_MS = 2000L
+
+/** Sell: stop after one scan and show the bill (default), or keep scanning item after item. */
+fun continuousScan(ctx: Context) = ctx.getSharedPreferences("anylo_prefs", Context.MODE_PRIVATE).getBoolean("scan_continuous", false)
+fun setContinuousScan(ctx: Context, on: Boolean) = ctx.getSharedPreferences("anylo_prefs", Context.MODE_PRIVATE).edit().putBoolean("scan_continuous", on).apply()
+
 fun hasCamera(ctx: Context) = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
 private val beep by lazy { runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80) }.getOrNull() }
 
-private fun feedback(ctx: Context) {
+fun scanFeedback(ctx: Context) {
     beep?.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
     val vib = if (Build.VERSION.SDK_INT >= 31) (ctx.getSystemService(VibratorManager::class.java))?.defaultVibrator
     else @Suppress("DEPRECATION") ctx.getSystemService(Vibrator::class.java)

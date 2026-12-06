@@ -226,6 +226,20 @@ fun SettingsScreen(app: AppState, me: Me) {
             Text("The language you speak item names in. English works best when your items are named in English.", color = Anylo.colors.text2)
             Picker("Language", VOICE_LANGUAGES.map { Option(it.first, it.second) }, lang) { lang = it; setVoiceLanguage(ctx, it) }
         }
+        Card {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            var keepScanning by remember { mutableStateOf(continuousScan(ctx)) }
+            Text("Scanning on Sell", style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Keep scanning (continuous)", fontWeight = FontWeight.Medium)
+                    Text(if (keepScanning) "The camera stays open: scan item after item, with a 2-second pause between items so nothing is added twice."
+                        else "Off: after each scan the bill opens, so you can check what was added. Best when starting out.",
+                        color = Anylo.colors.text2, style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = keepScanning, onCheckedChange = { keepScanning = it; setContinuousScan(ctx, it) })
+            }
+        }
         Card { ChangePasswordContent(app, "Password", "Change password") }
         SecondaryButton("Log out", app::logout, Modifier.fillMaxWidth())
     }

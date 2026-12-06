@@ -38,6 +38,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
@@ -192,6 +193,7 @@ fun PosScreen(app: AppState) {
     // Amount fixed when the sheet opens: saving clears the cart, and the success view must outlive it.
     var paying by remember { mutableStateOf<BigDecimal?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var added by remember { mutableStateOf<AddedNote?>(null) }
     val prefs = remember { ctx.getSharedPreferences("anylo_pos", Context.MODE_PRIVATE) }
     var view by remember { mutableStateOf(runCatching { ItemView.valueOf(prefs.getString("view", null)!!) }.getOrDefault(ItemView.Grid)) }
     var viewMenu by remember { mutableStateOf(false) }
@@ -206,20 +208,26 @@ fun PosScreen(app: AppState) {
     }
     LaunchedEffect(message) { if (message != null) { kotlinx.coroutines.delay(5000); message = null } }
 
+    fun addLine(line: CartLine) {
+        cart.add(line)
+        val inBill = cart.state.lines.find { it.key == line.key }?.qty ?: line.qty
+        added = AddedNote(line.key, line.name, inBill, System.currentTimeMillis())
+    }
+
     fun addVariant(p: ProductDto, v: VariantDto) {
         // Loose items sold by weight or volume open the weighing pad instead of adding 1.
         if (units.find { it.code == p.unitCode }?.allowsDecimal == true) weighing = p to v
-        else { cart.add(lineOf(p, v)); message = "Added ${p.name}" }
+        else addLine(lineOf(p, v))
     }
     fun add(p: ProductDto) { if (p.variants.size > 1) picking = p else p.variants.firstOrNull()?.let { addVariant(p, it) } }
 
     /** Barcode from the camera, a USB/Bluetooth scanner (types + Enter) or the search box. */
-    fun addCode(code: String) {
+    fun addCode(code: String, afterAdd: () -> Unit = {}) {
         val local = products.firstNotNullOfOrNull { p -> p.variants.find { it.barcode == code || it.sku.equals(code, true) }?.let { p to it } }
-        if (local != null) { cart.add(lineOf(local.first, local.second)); message = "Added ${local.first.name}"; q = ""; return }
+        if (local != null) { addLine(lineOf(local.first, local.second)); q = ""; afterAdd(); return }
         scope.launch {
             runCatching { app.session.catalogue.lookup(code) }
-                .onSuccess { cart.add(lineOf(it.product, it.variant)); message = "Added ${it.product.name}"; q = "" }
+                .onSuccess { addLine(lineOf(it.product, it.variant)); q = ""; afterAdd() }
                 .onFailure { message = "No item has the code $code." }
         }
     }
@@ -241,8 +249,13 @@ fun PosScreen(app: AppState) {
     val cameraForSnap = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) runCatching { snap.launch(null) }.onFailure { message = "Couldn't open the camera." } else message = "Allow the camera to snap items."
     }
-    if (scanning) BarcodeScanner(continuous = true, onCode = { scanned++; addCode(it) }, onClose = { scanning = false },
-        status = message?.let { "$it · $scanned scanned" })
+    // Default: one scan, then the bill opens so the cashier sees what went in. Continuous is a Settings choice.
+    if (scanning) {
+        val keepGoing = remember { continuousScan(ctx) }
+        BarcodeScanner(continuous = keepGoing, onClose = { scanning = false },
+            onCode = { code -> scanned++; if (keepGoing) addCode(code) else addCode(code) { showCart = true } },
+            status = added?.let { "✓ Added ${it.name} · ${qtyText(it.inBill)} in bill" } ?: message)
+    }
 
     val scheme = shop?.tax?.scheme ?: "regular"
     val totals = cart.totals(scheme)
@@ -326,9 +339,22 @@ fun PosScreen(app: AppState) {
                 }
             })
     }
-    quickName?.let { n -> QuickAddDialog(app, n, rates, units, scheme == "regular", onClose = { quickName = null; q = "" }) { cart.add(it); message = "Added ${it.name}" } }
-    weighing?.let { (p, v) -> WeighDialog(p, v, onClose = { weighing = null }) { qty -> cart.add(lineOf(p, v).copy(qty = qty)); weighing = null; message = "Added ${p.name}" } }
+    quickName?.let { n -> QuickAddDialog(app, n, rates, units, scheme == "regular", onClose = { quickName = null; q = "" }) { addLine(it) } }
+    weighing?.let { (p, v) -> WeighDialog(p, v, onClose = { weighing = null }) { qty -> addLine(lineOf(p, v).copy(qty = qty)); weighing = null } }
     if (heldOpen) HeldDialog(app, onClose = { heldOpen = false }, onMessage = { message = it })
+    added?.let { a ->
+        LaunchedEffect(a.at) { kotlinx.coroutines.delay(4000); if (added?.at == a.at) added = null }
+        Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.TopCenter) {
+            AddedBanner(a, onUndo = {
+                val line = cart.state.lines.find { it.key == a.key }
+                if (line != null) {
+                    val left = BigDecimal(line.qty) - BigDecimal.ONE
+                    if (left.signum() > 0) cart.setLine(a.key) { it.copy(qty = left.toPlainString()) } else cart.remove(a.key)
+                }
+                added = null
+            }, onView = if (showCart) null else ({ added = null; showCart = true }))
+        }
+    }
     paying?.let { amount ->
         PaymentDialog(app, shop, amount, onClose = { paying = null; if (cart.state.lines.isEmpty()) showCart = false }) { r ->
             paying = null; showCart = false
@@ -760,5 +786,37 @@ private fun Initial(name: String, size: Int) {
     Box(Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.3).dp)).background(Anylo.colors.primarySoft), contentAlignment = Alignment.Center) {
         Text(name.trim().take(1).uppercase(), color = Anylo.colors.onPrimarySoft, fontWeight = FontWeight.Bold,
             style = if (size >= 40) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium)
+    }
+}
+
+
+/** The last thing added to the bill, shown big enough that nobody misses it. */
+data class AddedNote(val key: String, val name: String, val inBill: String, val at: Long)
+
+private fun qtyText(q: String) = BigDecimal(q).stripTrailingZeros().toPlainString()
+
+@Composable
+private fun AddedBanner(a: AddedNote, onUndo: () -> Unit, onView: (() -> Unit)?) {
+    // More than one of the same item usually means a double scan or tap: say so plainly.
+    val repeat = BigDecimal(a.inBill) > BigDecimal.ONE
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    LaunchedEffect(a.at) { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(if (repeat) Anylo.colors.warningSoft else Anylo.colors.successSoft)
+            .border(1.5.dp, if (repeat) Anylo.colors.warning else Anylo.colors.success, RoundedCornerShape(16.dp))
+            .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.CheckCircle, null, tint = if (repeat) Anylo.colors.warning else Anylo.colors.success, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Added to bill", style = MaterialTheme.typography.labelMedium, color = Anylo.colors.text2)
+            Text(a.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (repeat) "Now ${qtyText(a.inBill)} in the bill. Added twice by mistake? Tap Undo." else "1 in the bill",
+                color = if (repeat) Anylo.colors.warning else Anylo.colors.text2, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+        }
+        TextButton(onClick = onUndo) { Text("Undo", fontWeight = FontWeight.SemiBold) }
+        onView?.let { TextButton(onClick = it) { Text("Bill", fontWeight = FontWeight.SemiBold) } }
     }
 }
