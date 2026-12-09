@@ -23,25 +23,27 @@ Tokens are defined once in `design/tokens.json`, which generates `web/src/styles
 
 | token | light | dark | use |
 |---|---|---|---|
-| `bg` | `#F7F8FC` | `#12141C` | app canvas |
-| `surface` | `#FFFFFF` | `#1A1D28` | cards, sheets, inputs |
-| `surface-2` | `#F2F4F9` | `#222634` | table stripes, hovers |
-| `tint` | `#EEF1FB` | `#232846` | brand panels, selected rows |
-| `border` / `border-strong` | `#E4E7F0` / `#CDD2E0` | `#2A2F3E` / `#3A4052` | hairlines / inputs |
-| `text` | `#1F2433` | `#E8EAF2` | primary text (14.6:1 / 15.3:1) |
-| `text-2` | `#5D6478` | `#A3A9BC` | secondary (5.9:1 / 7.2:1) |
-| `text-3` | `#8A90A3` | `#7A8196` | placeholders and hints only |
-| `primary` | `#4A5AE0` | `#8C96FF` | buttons, links, focus (white on it 5.5:1) |
-| `primary-hover` | `#3D4CCB` | `#A3ABFF` | |
-| `on-primary` | `#FFFFFF` | `#12141C` | |
-| `primary-soft` / `on-primary-soft` | `#EEF0FE` / `#3D4CCB` | `#262B4D` / `#C5CBFF` | secondary buttons, chips, selected nav |
-| `brand` | `#5B6CF0` | `#8C96FF` | icons, large display words, chart series 1 |
+| `bg` | `#F7F8FC` | `#000000` | app canvas (true black) |
+| `surface` | `#FFFFFF` | `#111114` | cards, sheets, inputs |
+| `surface-2` | `#F2F4F9` | `#1B1C21` | table stripes, hovers |
+| `tint` | `#EEF1FB` | `#14162A` | brand panels, selected rows |
+| `border` / `border-strong` | `#E4E7F0` / `#CDD2E0` | `#2A2B33` / `#3E404C` | hairlines / inputs |
+| `text` | `#1F2433` | `#F4F5F8` | primary text (14.6:1 / 15.3:1) |
+| `text-2` | `#5D6478` | `#B0B5C3` | secondary (5.9:1 / 7.2:1) |
+| `text-3` | `#8A90A3` | `#8C92A3` | placeholders and hints only |
+| `primary` | `#4A5AE0` | `#6F7CFF` | buttons, links, focus (white on it 5.5:1) |
+| `primary-hover` | `#3D4CCB` | `#8591FF` | |
+| `on-primary` | `#FFFFFF` | `#FFFFFF` | |
+| `primary-soft` / `on-primary-soft` | `#EEF0FE` / `#3D4CCB` | `#1C1F3D` / `#C9CEFF` | secondary buttons, chips, selected nav |
+| `brand` | `#5B6CF0` | `#7C88FF` | icons, large display words, chart series 1 |
 | `logo` | `#4F6BFF` | `#4F6BFF` | the logo tile only |
-| `success` / `-soft` | `#2F8466` / `#E6F4EE` | `#5CC59E` / `#18302A` | paid, achieved |
-| `warning` / `-soft` / `-fill` | `#9A6B12` / `#FBF3E2` / `#D9A441` | `#E6BC6A` / `#33291A` / `#D9A441` | dues, at risk, trial banner |
-| `danger` / `-soft` | `#C0444A` / `#FBECEC` | `#EE7E83` / `#3A2024` | errors, delete, behind |
+| `success` / `-soft` | `#2F8466` / `#E6F4EE` | `#4FD1A0` / `#0E2A20` | paid, achieved |
+| `warning` / `-soft` / `-fill` | `#9A6B12` / `#FBF3E2` / `#D9A441` | `#F2C56B` / `#2E2410` / `#D9A441` | dues, at risk, trial banner |
+| `danger` / `-soft` | `#C0444A` / `#FBECEC` | `#FF7A82` / `#341417` | errors, delete, behind |
 
 Soft fills (`*-soft`) carry status; saturated colour is used only for text and small marks. **The Pay / Save bill button is the normal primary button, only larger** (56 px, full width). Prominence comes from size and position, not a loud colour.
+
+Dark mode is true black (AMOLED). Every Material role (dialogs, menus, the nav pill) is set from these tokens. People choose Device / Light / Dark under Settings (Android: Settings → Appearance; web: Settings → Appearance & printing).
 
 ### 2.2 Data colours (charts and badges)
 

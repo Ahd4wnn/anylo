@@ -4,7 +4,7 @@ import { useShop } from "@/features/shop/api";
 import { PageHeader } from "@/ui/primitives";
 import { BusinessForm, FeaturesForm, LogoAndUpiForm, TaxForm } from "./forms";
 import { PrinterPanel } from "@/features/printer/PrinterPanel";
-import { VoiceLanguagePicker } from "@/features/pos/inputs";
+import { AppearancePicker, VoiceLanguagePicker } from "@/features/pos/inputs";
 import { SecurityPanel } from "./SecurityPanel";
 import { StaffPanel } from "./StaffPanel";
 import { ComingSoon } from "./ComingSoon";
@@ -22,7 +22,7 @@ export function SettingsPage() {
   const tabs = [
     ...(can("shop.settings") ? [{ to: "business", label: "Business" }, { to: "tax", label: "GST" }] : []),
     ...(can("staff.salespeople") ? [{ to: "staff", label: "Staff" }] : []),
-    { to: "printing", label: "Printing & voice" },
+    { to: "printing", label: "Appearance & printing" },
     { to: "security", label: "Security" },
     ...(can("ai.use") ? [{ to: "ai", label: "AI manager" }] : []),
     ...(can("shop.settings") ? [{ to: "whatsapp", label: "WhatsApp" }] : []),
@@ -44,7 +44,7 @@ export function SettingsPage() {
         <Route path="business" element={<ShopSettings section="business" />} />
         <Route path="tax" element={<ShopSettings section="tax" />} />
         <Route path="staff" element={<StaffPanel />} />
-        <Route path="printing" element={<div className="space-y-6"><PrinterPanel /><VoiceLanguagePicker /></div>} />
+        <Route path="printing" element={<div className="space-y-6"><AppearancePicker /><PrinterPanel /><VoiceLanguagePicker /></div>} />
         <Route path="security" element={<SecurityPanel />} />
         <Route path="ai" element={<ComingSoon feature="ai" />} />
         <Route path="whatsapp" element={<ComingSoon feature="whatsapp" />} />

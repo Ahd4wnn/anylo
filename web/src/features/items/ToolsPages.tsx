@@ -125,7 +125,7 @@ export function LabelsPage() {
   return (
     <>
       <Back />
-      <PageHeader title="Barcode labels" description="Print price stickers with barcodes for shelves and products." />
+      <PageHeader title="Barcode labels" description="Print price stickers with barcodes for shelves and products. Items without a barcode get one made and saved, so the sticker scans at Sell." />
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
         <Section title="Choose items">
           <label className="relative block">

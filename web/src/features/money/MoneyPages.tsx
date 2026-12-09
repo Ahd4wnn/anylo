@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Trash2, X } from "lucide-react";
+import { Check, Pencil, Trash2, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { api, ApiError } from "@/api/client";
@@ -8,6 +8,7 @@ import { useAuth } from "@/features/auth/store";
 import { formatINR } from "@/lib/money";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
+import { EditDialog } from "@/ui/EditDialog";
 import { Badge, Dialog, PageHeader, Section, useToast } from "@/ui/primitives";
 import { cell, day, dayTime, todayIso, useApprovals, type Borrowing, type CashDay, type DayBook, type ExpensePage } from "./api";
 import { LabourPanel } from "./LabourPanel";
@@ -158,6 +159,7 @@ function ExpensesPanel() {
   const [from, setFrom] = useState(start);
   const [to, setTo] = useState(todayIso());
   const { data } = useQuery({ queryKey: ["expenses", from, to], queryFn: () => api<ExpensePage>(`/expenses?from=${from}&to=${to}`) });
+  const [editing, setEditing] = useState<ExpensePage["items"][number] | null>(null);
   const cats = useQuery({ queryKey: ["expense-categories"], queryFn: () => api<{ id: string; name: string; is_system: boolean }[]>("/expenses/categories"), staleTime: 600_000 });
   const [managing, setManaging] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -184,6 +186,12 @@ function ExpensesPanel() {
   const [newCat, setNewCat] = useState(false);
   return (
     <div className="space-y-6">
+      {editing && <EditDialog title={`Edit ${editing.category_name}`} onClose={() => setEditing(null)}
+        fields={[{ name: "amount", label: "Amount ₹", defaultValue: editing.amount, inputMode: "decimal" }, { name: "note", label: "Note", defaultValue: editing.note }, { name: "occurred_on", label: "Date (YYYY-MM-DD)", defaultValue: editing.occurred_on }]}
+        onSave={async (v) => {
+          await api(`/expenses/${editing.id}`, { method: "PUT", json: { amount: v.amount, method: editing.method, note: v.note || null, occurred_on: v.occurred_on, category_name: editing.category_name } });
+          void qc.invalidateQueries({ queryKey: ["expenses"] }); void qc.invalidateQueries({ queryKey: ["cash"] }); toast("Expense updated");
+        }} />}
       <Section title="Add an expense" description={can("expense.manage") ? undefined : "Need a new category? Ask the owner to add it."}>
         <form onSubmit={add} className="space-y-3">
           <FormError message={error} />
@@ -224,6 +232,7 @@ function ExpensesPanel() {
                 <p className="truncate text-sm text-text-2">{[day(x.occurred_on), x.method.toUpperCase(), x.note, x.created_by_name].filter(Boolean).join(" · ")}</p>
               </div>
               <p className="tnum font-semibold">{rupees(x.amount)}</p>
+              {can("expense.manage") && <button onClick={() => setEditing(x)} className="grid h-9 w-9 place-items-center rounded-md text-text-3 hover:bg-surface-2 hover:text-text" aria-label={`Edit ${x.category_name} expense`}><Pencil className="h-4 w-4" /></button>}
               {can("expense.manage") && <button onClick={() => void remove(x.id)} className="grid h-9 w-9 place-items-center rounded-md text-text-3 hover:bg-surface-2 hover:text-danger" aria-label={`Remove ${x.category_name} expense`}><Trash2 className="h-4 w-4" /></button>}
             </li>
           ))}
@@ -279,6 +288,7 @@ function LoansPanel() {
   const { data } = useQuery({ queryKey: ["borrowings"], queryFn: () => api<{ items: Borrowing[]; outstanding: string }>("/borrowings") });
   const [adding, setAdding] = useState(false);
   const [repaying, setRepaying] = useState<Borrowing | null>(null);
+  const [deleting, setDeleting] = useState<Borrowing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const refresh = () => { void qc.invalidateQueries({ queryKey: ["borrowings"] }); void qc.invalidateQueries({ queryKey: ["cash"] }); };
   async function add(e: FormEvent<HTMLFormElement>) {
@@ -312,6 +322,7 @@ function LoansPanel() {
                 <p className="truncate text-sm text-text-2">{[day(b.borrowed_on), `${rupees(b.principal)} taken`, Number(b.repaid) ? `${rupees(b.repaid)} repaid` : null, b.interest_note].filter(Boolean).join(" · ")}</p>
               </div>
               {b.status === "open" && <><p className="tnum font-semibold">{rupees(b.outstanding)}</p><Button size="md" variant="secondary" onClick={() => { setError(null); setRepaying(b); }}>Repay</Button></>}
+              <button onClick={() => setDeleting(b)} className="grid h-9 w-9 place-items-center rounded-md text-text-3 hover:bg-surface-2 hover:text-danger" aria-label={`Delete ${b.lender_name}'s loan`}><Trash2 className="h-4 w-4" /></button>
             </li>
           ))}
         </ul>
@@ -329,6 +340,9 @@ function LoansPanel() {
           <Button type="submit" className="w-full">Save</Button>
         </form>
       </Dialog>
+      {deleting && <EditDialog title={`${deleting.lender_name}'s loan`} fields={[]} deleteLabel="Delete loan" onClose={() => setDeleting(null)}
+        extra={<p className="text-text-2">Entered by mistake? Deleting reverses the money in and every repayment.</p>}
+        onDelete={async () => { await api(`/borrowings/${deleting.id}`, { method: "DELETE" }); refresh(); }} />}
       <Dialog open={!!repaying} onClose={() => setRepaying(null)} title={`Repay ${repaying?.lender_name ?? ""}`}>
         <form onSubmit={repay} className="space-y-4">
           <FormError message={error} />

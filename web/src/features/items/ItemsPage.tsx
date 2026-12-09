@@ -5,8 +5,9 @@ import { api, saveFile } from "@/api/client";
 import { useAuth } from "@/features/auth/store";
 import { formatINR } from "@/lib/money";
 import { Button } from "@/ui/Button";
-import { Badge, PageHeader } from "@/ui/primitives";
-import { isLow, qtyFmt, useCategories, useProducts, type Product } from "./api";
+import { EditDialog } from "@/ui/EditDialog";
+import { Badge, Dialog, PageHeader } from "@/ui/primitives";
+import { isLow, qtyFmt, useCatalogueRefresh, useCategories, useProducts, type Product } from "./api";
 
 function priceRange(p: Product) {
   const prices = p.variants.map((v) => Number(v.sale_price));
@@ -38,6 +39,9 @@ export function ItemsPage() {
   const [archived, setArchived] = useState(false);
   const [cursor, setCursor] = useState<string | undefined>();
   const { data: cats = [] } = useCategories();
+  const refresh = useCatalogueRefresh();
+  const [managingCats, setManagingCats] = useState(false);
+  const [renaming, setRenaming] = useState<(typeof cats)[number] | null>(null);
   const { data, isLoading, isFetching } = useProducts({ q: q.trim(), category_id: category, low_stock: low, include_archived: archived, cursor });
   const reset = <T,>(fn: (v: T) => void) => (v: T) => { setCursor(undefined); fn(v); };
 
@@ -47,10 +51,23 @@ export function ItemsPage() {
 
   return (
     <>
+      <Dialog open={managingCats && !renaming} onClose={() => setManagingCats(false)} title="Categories">
+        {cats.length ? <ul className="divide-y divide-border">{cats.map((c) => (
+          <li key={c.id} className="flex items-center justify-between gap-3 py-2.5">
+            <span>{c.name} <span className="text-sm text-text-2">({c.product_count})</span></span>
+            <Button variant="ghost" size="md" onClick={() => setRenaming(c)}>Edit</Button>
+          </li>))}</ul> : <p className="text-text-2">No categories yet.</p>}
+      </Dialog>
+      {renaming && <EditDialog title="Category" fields={[{ name: "name", label: "Name", defaultValue: renaming.name }]} deleteLabel="Delete category"
+        extra={<p className="text-sm text-text-2">Deleting keeps its items; they just have no category.</p>}
+        onClose={() => setRenaming(null)}
+        onSave={async (v) => { await api(`/categories/${renaming.id}`, { method: "PATCH", json: { name: v.name } }); await refresh(); }}
+        onDelete={async () => { await api(`/categories/${renaming.id}`, { method: "DELETE" }); await refresh(); }} />}
       <PageHeader title="Items" description={data ? `${data.total.toLocaleString("en-IN")} items` : undefined}
         action={canManage && (
           <div className="flex flex-wrap gap-2">
             <Link to="/app/items/stock" className="inline-flex h-10 items-center gap-2 rounded-lg border border-border-strong bg-surface px-4 text-[15px] font-semibold hover:bg-surface-2">Stock</Link>
+            <Button variant="secondary" size="md" onClick={() => setManagingCats(true)}>Categories</Button>
             <Button variant="secondary" size="md" onClick={() => void exportXlsx()}><Download className="h-4 w-4" aria-hidden />Export</Button>
             <Link to="/app/items/import" className="inline-flex h-10 items-center gap-2 rounded-lg border border-border-strong bg-surface px-4 text-[15px] font-semibold hover:bg-surface-2"><Upload className="h-4 w-4" aria-hidden />Import</Link>
             <Link to="/app/items/labels" className="inline-flex h-10 items-center gap-2 rounded-lg border border-border-strong bg-surface px-4 text-[15px] font-semibold hover:bg-surface-2"><Barcode className="h-4 w-4" aria-hidden />Labels</Link>

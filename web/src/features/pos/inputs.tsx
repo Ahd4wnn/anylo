@@ -1,5 +1,6 @@
 import { Camera, Mic, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { applyTheme, themeMode } from "@/lib/theme";
 
 /**
  * USB/Bluetooth barcode scanners act as keyboards: a burst of keys < 50 ms apart ending in Enter.
@@ -158,5 +159,22 @@ export function VoiceButton({ onText }: { onText: (t: string) => void }) {
       className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg ${listening ? "bg-danger-soft text-danger" : "text-text-2 hover:bg-surface-2"}`}>
       <Mic className="h-5 w-5" />
     </button>
+  );
+}
+
+/** Appearance choice for this browser: follow the device, or always light / always dark. */
+export function AppearancePicker() {
+  const [mode, setMode] = useState(themeMode);
+  return (
+    <div className="space-y-1.5 rounded-xl border border-border bg-surface p-5">
+      <span className="block text-lg font-semibold">Appearance</span>
+      <span className="block text-sm text-text-2">Dark mode uses true black, easy on the eyes at night and on phone batteries.</span>
+      <div className="mt-2 flex gap-2" role="radiogroup" aria-label="Appearance">
+        {([["system", "Device setting"], ["light", "Light"], ["dark", "Dark"]] as const).map(([m, label]) => (
+          <button key={m} role="radio" aria-checked={mode === m} onClick={() => { setMode(m); applyTheme(m); }}
+            className={`h-10 flex-1 rounded-lg text-sm font-semibold ${mode === m ? "bg-primary text-on-primary" : "bg-surface-2 text-text-2"}`}>{label}</button>
+        ))}
+      </div>
+    </div>
   );
 }

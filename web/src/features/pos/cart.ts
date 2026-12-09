@@ -28,6 +28,8 @@ interface CartState {
   deliveryState: string;
   remarks: string;
   idempotencyKey: string | null;
+  /** Set while an old bill is being changed: saving updates it instead of making a new one. */
+  editing: { id: string; number: string } | null;
   add: (l: Omit<CartLine, "key" | "qty"> & { qty?: string }) => void;
   setLine: (key: string, patch: Partial<CartLine>) => void;
   remove: (key: string) => void;
@@ -39,7 +41,7 @@ interface CartState {
 
 const KEY = "anylo.pos.cart";
 const empty = { lines: [] as CartLine[], customer: { name: "", phone: "", gstin: "", address: "" }, b2b: false,
-  discountType: "flat" as const, discountValue: "", deliveryMode: "counter" as const, deliveryState: "", remarks: "", idempotencyKey: null };
+  discountType: "flat" as const, discountValue: "", deliveryMode: "counter" as const, deliveryState: "", remarks: "", idempotencyKey: null, editing: null };
 const restore = () => { try { return { ...empty, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }; } catch { return empty; } };
 let seq = 0;
 
@@ -57,8 +59,8 @@ export const useCart = create<CartState>((set, get) => ({
   clear: () => set({ ...empty, customer: { ...empty.customer } }),
   load: (snap) => set({ ...empty, ...(snap as object), idempotencyKey: null }),
   snapshot: () => {
-    const { lines, customer, b2b, discountType, discountValue, deliveryMode, deliveryState, remarks } = get();
-    return { lines, customer, b2b, discountType, discountValue, deliveryMode, deliveryState, remarks };
+    const { lines, customer, b2b, discountType, discountValue, deliveryMode, deliveryState, remarks, editing } = get();
+    return { lines, customer, b2b, discountType, discountValue, deliveryMode, deliveryState, remarks, editing };
   },
 }));
 

@@ -145,6 +145,12 @@ export function PosPage() {
 
   return (
     <div className="flex h-dvh flex-col bg-bg">
+      {cart.editing && (
+        <div className="flex items-center gap-3 bg-warning-soft px-4 py-2 text-sm font-semibold text-warning">
+          <span className="flex-1">Editing bill {cart.editing.number}. Saving updates it.</span>
+          <button onClick={() => cart.clear()} className="rounded-md px-3 py-1 hover:bg-surface">Cancel edit</button>
+        </div>
+      )}
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface px-3 sm:px-5">
         <Link to="/app" className="grid h-10 w-10 place-items-center rounded-lg hover:bg-surface-2" aria-label="Back to Anylo"><ArrowLeft className="h-5 w-5" /></Link>
         <Logo size={26} />

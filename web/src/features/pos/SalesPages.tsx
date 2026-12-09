@@ -12,6 +12,7 @@ import { Badge, Dialog, PageHeader, useToast } from "@/ui/primitives";
 import { useInvoice, type InvoicePage, type Receipt } from "./api";
 import { CreditNotesFor, ReturnDialog } from "@/features/money/ReturnDialog";
 import { ReceiptActions, UpiQr } from "./PaymentSheet";
+import { useCart } from "./cart";
 
 const today = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD in local time
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -133,6 +134,7 @@ export function InvoiceDetail() {
   const toast = useToast((s) => s.show);
   const qc = useQueryClient();
   const canCancel = useAuth((s) => s.can("invoice.cancel"));
+  const canEdit = useAuth((s) => s.can("invoice.edit"));
   const canReturn = useAuth((s) => s.can("credit_note.create"));
   const [returning, setReturning] = useState(false);
   const { data: r, isLoading } = useInvoice(id);
@@ -153,6 +155,7 @@ export function InvoiceDetail() {
         <button onClick={() => navigate(-1)} className="inline-flex items-center gap-2 text-sm font-semibold text-text-2 hover:text-text"><ArrowLeft className="h-4 w-4" aria-hidden />Back</button>
         <div className="flex gap-2">
           {canReturn && r.status === "issued" && r.lines.some((l) => Number(l.returned_qty) < Number(l.qty)) && <Button variant="secondary" size="md" onClick={() => setReturning(true)}>Return items</Button>}
+          {canEdit && r.status === "issued" && r.lines.every((l) => Number(l.returned_qty) === 0) && <Button variant="secondary" size="md" onClick={() => { editIntoCart(r); navigate("/pos"); }}>Edit bill</Button>}
           {canCancel && r.status === "issued" && <Button variant="ghost" size="md" onClick={() => setCancelling(true)}>Cancel bill</Button>}
         </div>
       </div>
@@ -189,4 +192,22 @@ export function PublicInvoicePage() {
       </div>
     </div>
   );
+}
+
+
+/** Puts a saved bill back on Sell; saving there updates the same bill number (marked "Edited"). */
+function editIntoCart(r: Receipt) {
+  useCart.getState().load({
+    lines: r.lines.map((l, i) => ({
+      key: `edit-${i}-${l.id}`, variantId: l.variant_id ?? undefined,
+      custom: l.variant_id ? undefined : { name: l.name, tax_rate_id: l.tax_rate_id, hsn_code: l.hsn, unit_code: l.unit },
+      name: l.name, variantName: l.variant_name, unit: l.unit, qty: l.qty, unitPrice: l.unit_price, salePrice: l.unit_price,
+      rate: l.tax_rate, inclusive: l.price_includes_tax ?? true,
+    })),
+    customer: { name: r.buyer?.name ?? "", phone: r.buyer?.phone ?? "", gstin: r.buyer?.gstin ?? "", address: r.buyer?.address ?? "" },
+    b2b: !!r.buyer?.gstin,
+    // Line and bill discounts come back as one flat discount on the whole bill.
+    discountType: "flat", discountValue: Number(r.totals.discount_total) > 0 ? r.totals.discount_total : "",
+    editing: { id: r.id, number: r.number },
+  });
 }

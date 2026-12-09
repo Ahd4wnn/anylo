@@ -8,6 +8,7 @@ import { useStaff, type Staff } from "@/features/shop/api";
 import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Select } from "@/ui/Select";
+import { EditDialog } from "@/ui/EditDialog";
 import { Badge, Dialog, Section, useToast } from "@/ui/primitives";
 
 type Created = Staff & { temporary_password: string };
@@ -69,6 +70,7 @@ export function StaffPanel() {
   const [adding, setAdding] = useState(false);
   const [created, setCreated] = useState<Created | null>(null);
 
+  const [editing, setEditing] = useState<Staff | null>(null);
   const update = useMutation({
     mutationFn: ({ id, ...body }: { id: string; is_active: boolean }) => api(`/shop/staff/${id}`, { method: "PATCH", json: body }),
     onSuccess: (_d, v) => { void qc.invalidateQueries({ queryKey: ["staff"] }); toast(v.is_active ? "Switched on" : "Switched off. They've been logged out."); },
@@ -81,6 +83,13 @@ export function StaffPanel() {
   return (
     <Section title="Staff" description="Each person gets their own login, so every bill shows who made it."
       footer={<Button size="md" onClick={() => { setCreated(null); setAdding(true); }}><UserPlus className="h-4 w-4" aria-hidden />Add staff</Button>}>
+      {editing && <EditDialog title={`Edit ${editing.full_name}`} onClose={() => setEditing(null)}
+        fields={[{ name: "full_name", label: "Name", defaultValue: editing.full_name }]}
+        extra={<label className="block text-sm font-semibold">Role
+          <select name="role" defaultValue={editing.role} className="mt-1 h-12 w-full rounded-md border border-border-strong bg-surface px-3 font-normal">
+            <option value="salesperson">Salesperson</option>{canManagers && <option value="manager">Manager</option>}
+          </select></label>}
+        onSave={async (v) => { await api(`/shop/staff/${editing.id}`, { method: "PATCH", json: { full_name: v.full_name, role: v.role } }); void qc.invalidateQueries({ queryKey: ["staff"] }); toast("Saved"); }} />}
       {isLoading ? <p className="text-text-2">Loading…</p> : staff.length === 0 ? (
         <p className="rounded-lg bg-surface-2 p-5 text-center text-text-2">No staff yet. Add a salesperson so they can make bills on their own login.</p>
       ) : (
@@ -99,6 +108,7 @@ export function StaffPanel() {
                 {!locked && s.id !== me?.user.id && (
                   <div className="flex gap-1">
                     <Button variant="ghost" size="md" onClick={() => reset.mutate(s.id)} aria-label={`New password for ${s.full_name}`}><KeyRound className="h-4 w-4" /></Button>
+                    <Button variant="ghost" size="md" onClick={() => setEditing(s)}>Edit</Button>
                     <Button variant="ghost" size="md" onClick={() => update.mutate({ id: s.id, is_active: !s.is_active })}>{s.is_active ? "Switch off" : "Switch on"}</Button>
                   </div>
                 )}

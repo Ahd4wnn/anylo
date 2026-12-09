@@ -98,7 +98,8 @@ export function PaymentSheet({ open, total, onClose, buildBody }: {
   async function submit(approvalPin?: string) {
     setBusy(true); setError(null);
     try {
-      const r = await api<Receipt>("/invoices", { method: "POST", json: { ...buildBody(), payments, idempotency_key: cart.idempotencyKey, ...(approvalPin ? { approval_pin: approvalPin } : {}) } });
+      const editing = cart.editing;
+      const r = await api<Receipt>(editing ? `/invoices/${editing.id}` : "/invoices", { method: editing ? "PUT" : "POST", json: { ...buildBody(), payments, idempotency_key: cart.idempotencyKey, ...(approvalPin ? { approval_pin: approvalPin } : {}) } });
       setDone(r);
       cart.clear();
       if (printer.autoPrint && printer.status === "connected") void printReceipt(r).catch(() => undefined);

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api/client";
 
-export interface ReceiptLine { id: string; returned_qty: string; name: string; variant_name: string | null; hsn: string | null; qty: string; unit: string; unit_price: string; discount: string; taxable: string; tax_rate: string; line_total: string }
+export interface ReceiptLine { id: string; returned_qty: string; variant_id: string | null; price_includes_tax: boolean | null; tax_rate_id: string | null; name: string; variant_name: string | null; hsn: string | null; qty: string; unit: string; unit_price: string; discount: string; taxable: string; tax_rate: string; line_total: string }
 export interface Receipt {
   id: string; number: string; doc_type: string; title: string; composition_note: string | null; status: string;
   cancel_reason: string | null; is_edited: boolean; issued_at: string; handed_over: boolean; customer_id: string | null;

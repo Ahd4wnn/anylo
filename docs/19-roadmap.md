@@ -385,6 +385,15 @@ Follow `15-ios.md` §6. Each step splits into the same feature-sized commits as 
 - Supplier-bill OCR
 - Payment-gateway UPI confirmation (dynamic QR with webhook)
 
+## Shipped: labels, dark mode, back, edit everything (Dec 2026)
+
+- [x] Barcode labels on the Bluetooth printer and as a PDF (A4 24/65, 50×25 roll); items without a barcode get an internal EAN-13 saved first
+- [x] True-black dark mode with a Device / Light / Dark choice (Android and web)
+- [x] Android back goes to the previous page; on Home it exits
+- [x] Bills editable until GST filing (this month, last month until the 10th), even after printing; owner/manager, no returns, marked Edited (Android and web)
+- [x] Owner/manager edits: customers, suppliers, expenses, workers, staff name/role, item categories; cancel a purchase; delete a loan; remove an item
+- [x] Partial edits from the phone keep the fields it didn't send
+
 ## Parity checklist
 
 Every user-facing feature row tracks: API ✅ · Web ✅ · Android ✅ · iOS ☐. The table lives in `docs/parity.md`. It is created in M3 and updated in the same PR as each feature.
