@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.database import Actor
 from app.errors import AppError
 from app.schemas.backoffice import BorrowingIn, CloseIn, ExpenseIn, RepayIn
+from app.schemas.money import keep_unsent
 from app.services import audit
 from app.services.sales import ShopCtx, _q, _today, shop_ctx
 from app.services.shop import shop_id_of
@@ -275,6 +276,7 @@ def update_expense(db: Session, actor: Actor, eid: UUID, data: ExpenseIn) -> dic
     ).first()
     if not before:
         raise AppError("expense.not_found", "This expense was not found.", 404)
+    data = keep_unsent(data, before._mapping)
     day = data.occurred_on or before.occurred_on
     if day > _today(ctx):
         raise AppError("expense.future", "An expense can't be dated in the future.", 422)

@@ -70,7 +70,9 @@ private data class PLine(val variantId: String, val name: String, val qty: Strin
 fun PurchasesScreen(app: AppState, onBack: () -> Unit) {
     var rows by remember { mutableStateOf<PurchaseRows?>(null) }
     var creating by remember { mutableStateOf(false) }
-    LaunchedEffect(creating) { if (!creating) runCatching { rows = app.session.buying.purchases() } }
+    var cancelling by remember { mutableStateOf<`in`.anylo.app.core.PurchaseRowDto?>(null) }
+    var reload by remember { mutableStateOf(0) }
+    LaunchedEffect(creating, reload) { if (!creating) runCatching { rows = app.session.buying.purchases() } }
     if (creating) { NewPurchaseScreen(app) { creating = false }; return }
     Screen("Purchases", onBack) {
         PrimaryButton("New purchase", { creating = true })
@@ -82,9 +84,15 @@ fun PurchasesScreen(app: AppState, onBack: () -> Unit) {
                 paidNow.signum() > 0 -> "Paid ${rs(p.paid)} with the bill"
                 else -> "Not paid with the bill"
             }
-            RowItem(p.supplierName + (p.billNo?.let { " · $it" } ?: ""), p.createdAt.take(10) + " · " + paidNote, rs(p.total))
+            RowItem(p.supplierName + (p.billNo?.let { " · $it" } ?: ""), p.createdAt.take(10) + " · " + paidNote, rs(p.total),
+                if (p.status != "cancelled" && app.can("purchase.manage")) ({ cancelling = p }) else null)
         }
         if (rows?.items?.isEmpty() == true) Text("Enter the bills from your suppliers here. Stock goes up and item costs stay right.", color = Anylo.colors.text2)
+    }
+    cancelling?.let { p ->
+        EditDialog(app, "${p.supplierName} · ${rs(p.total)}", emptyList(), onClose = { cancelling = null; reload++ },
+            deleteLabel = "Cancel this purchase", onDelete = { app.session.buying.cancelPurchase(p.id) },
+            extra = { Text("Entered wrongly? Cancel it: its stock comes off and any payment made with it is reversed. Then enter it again.", color = Anylo.colors.text2) }) { }
     }
 }
 

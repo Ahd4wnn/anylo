@@ -80,6 +80,7 @@ import retrofit2.http.Query
 )
 @Serializable data class StaffReq(@SerialName("full_name") val fullName: String, val email: String, val role: String)
 @Serializable data class StaffPatch(@SerialName("is_active") val isActive: Boolean)
+@Serializable data class StaffEditReq(@SerialName("full_name") val fullName: String, val role: String)
 
 @Serializable data class ErrorBody(val detail: JsonElement? = null, val code: String? = null)
 
@@ -102,6 +103,7 @@ interface AnyloApi {
     @GET("shop/staff") suspend fun staff(): List<Staff>
     @POST("shop/staff") suspend fun addStaff(@Body b: StaffReq): Staff
     @PATCH("shop/staff/{id}") suspend fun patchStaff(@Path("id") id: String, @Body b: StaffPatch): Staff
+    @PATCH("shop/staff/{id}") suspend fun editStaff(@Path("id") id: String, @Body b: StaffEditReq): Staff
     @POST("shop/staff/{id}/reset-password") suspend fun resetStaff(@Path("id") id: String): Staff
 }
 
@@ -150,6 +152,9 @@ interface CatalogueApi {
     @PUT("products/{id}") suspend fun update(@Path("id") id: String, @Body b: ProductDto): ProductDto
     @GET("categories") suspend fun categories(): List<CategoryDto>
     @POST("categories") suspend fun addCategory(@Body b: NewCategoryReq): CategoryDto
+    @PATCH("categories/{id}") suspend fun renameCategory(@Path("id") id: String, @Body b: NewCategoryReq): CategoryDto
+    @DELETE("categories/{id}") suspend fun deleteCategory(@Path("id") id: String)
+    @DELETE("products/{id}") suspend fun archiveProduct(@Path("id") id: String)
     @GET("units") suspend fun units(): List<UnitDto>
     @GET("gst-rates") suspend fun rates(): List<RateDto>
     @POST("stock/adjustments") suspend fun adjust(@Body b: AdjustReq): VariantDto
@@ -270,7 +275,7 @@ interface SalesApi {
 @Serializable data class WorkerDto(
     val id: String, val name: String, @SerialName("wage_type") val wageType: String, @SerialName("daily_wage") val dailyWage: String,
     @SerialName("monthly_wage") val monthlyWage: String, val earned: String, @SerialName("total_paid") val paid: String,
-    @SerialName("balance_to_pay") val balance: String, val today: String? = null,
+    @SerialName("balance_to_pay") val balance: String, val today: String? = null, val gender: String = "male",
 )
 @Serializable data class WorkerPage(val items: List<WorkerDto>, @SerialName("balance_to_pay") val balanceToPay: String)
 @Serializable data class WorkerReq(
@@ -284,7 +289,17 @@ interface SalesApi {
 @Serializable data class LoanReq(@SerialName("lender_name") val lender: String, val principal: String, @SerialName("received_method") val method: String)
 @Serializable data class RepayReq(val amount: String, val method: String)
 
+// Edits send only what the phone shows; the server keeps every other field as it was.
+@Serializable data class CustomerEditReq(val name: String? = null, val phone: String? = null, val gstin: String? = null, @SerialName("credit_limit") val creditLimit: String? = null)
+@Serializable data class ExpenseEditReq(val amount: String, val method: String, val note: String? = null)
+@Serializable data class WorkerEditReq(val name: String, val gender: String, @SerialName("wage_type") val wageType: String, @SerialName("daily_wage") val dailyWage: String, @SerialName("monthly_wage") val monthlyWage: String)
+@Serializable data class SupplierEditReq(val name: String, val phone: String? = null, val gstin: String? = null)
+
 interface MoneyApi {
+    @PUT("customers/{id}") suspend fun editCustomer(@Path("id") id: String, @Body b: CustomerEditReq): JsonElement
+    @PUT("expenses/{id}") suspend fun editExpense(@Path("id") id: String, @Body b: ExpenseEditReq): JsonElement
+    @PUT("labour/workers/{id}") suspend fun editWorker(@Path("id") id: String, @Body b: WorkerEditReq): JsonElement
+    @DELETE("borrowings/{id}") suspend fun deleteLoan(@Path("id") id: String)
     @GET("customers") suspend fun customers(@Query("q") q: String?, @Query("has_due") hasDue: Boolean = false): CustomerPage
     @GET("customers/lookup") suspend fun lookup(@Query("phone") phone: String): List<CustomerDto>
     @GET("customers/{id}") suspend fun customer(@Path("id") id: String): CustomerDto
@@ -347,6 +362,8 @@ interface MoneyApi {
 interface PurchasingApi {
     @GET("suppliers") suspend fun suppliers(): SupplierPage
     @POST("suppliers") suspend fun addSupplier(@Body b: SupplierReq): SupplierDto
+    @PUT("suppliers/{id}") suspend fun editSupplier(@Path("id") id: String, @Body b: SupplierEditReq): JsonElement
+    @POST("purchases/{id}/cancel") suspend fun cancelPurchase(@Path("id") id: String): JsonElement
     @GET("suppliers/{id}/ledger") suspend fun supplierLedger(@Path("id") id: String): SupplierLedgerDto
     @POST("suppliers/{id}/payments") suspend fun paySupplier(@Path("id") id: String, @Body b: SupplierPayReq): JsonElement
     @GET("purchases") suspend fun purchases(): PurchaseRows

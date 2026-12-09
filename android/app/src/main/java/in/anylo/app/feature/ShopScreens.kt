@@ -267,6 +267,7 @@ fun StaffCard(app: AppState) {
     var staff by remember { mutableStateOf(emptyList<Staff>()) }
     var adding by remember { mutableStateOf(false) }
     var created by remember { mutableStateOf<Staff?>(null) }
+    var editing by remember { mutableStateOf<Staff?>(null) }
     suspend fun reload() { staff = runCatching { app.session.api.staff() }.getOrDefault(staff) }
     LaunchedEffect(Unit) { reload() }
     Card {
@@ -282,6 +283,7 @@ fun StaffCard(app: AppState) {
                     Text(if (s.role == "manager") "Manager" else "Salesperson", color = Anylo.colors.text2, style = MaterialTheme.typography.bodyMedium)
                 }
                 if (s.role != "manager" || app.can("staff.managers")) {
+                    TextButton(onClick = { editing = s }) { Text("Edit") }
                     TextButton(onClick = { scope.launch { runCatching { app.session.api.patchStaff(s.id, StaffPatch(!s.isActive)) }; reload() } }) {
                         Text(if (s.isActive) "Switch off" else "Switch on")
                     }
@@ -291,6 +293,14 @@ fun StaffCard(app: AppState) {
         SecondaryButton("Add staff", { adding = true }, Modifier.fillMaxWidth())
     }
     if (adding) AddStaffDialog(app, onDismiss = { adding = false }) { created = it; adding = false; scope.launch { reload() } }
+    editing?.let { s ->
+        var role by remember(s.id) { mutableStateOf(s.role) }
+        val roles = listOf("salesperson" to "Salesperson") + if (app.can("staff.managers")) listOf("manager" to "Manager") else emptyList()
+        EditDialog(app, "Edit ${s.fullName}", listOf(EditField("name", "Name", s.fullName)), onClose = { editing = null; scope.launch { reload() } },
+            extra = { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { roles.forEach { (r, l) -> androidx.compose.material3.FilterChip(selected = role == r, onClick = { role = r }, label = { Text(l) }) } } }) { v ->
+            app.session.api.editStaff(s.id, `in`.anylo.app.core.StaffEditReq(v["name"].orEmpty().trim(), role))
+        }
+    }
     created?.let { c ->
         AlertDialog(
             onDismissRequest = { created = null }, confirmButton = { TextButton(onClick = { created = null }) { Text("Done") } },

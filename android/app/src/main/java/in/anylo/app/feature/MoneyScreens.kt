@@ -255,6 +255,7 @@ private fun CustomerScreen(app: AppState, id: String, onBack: () -> Unit) {
     var c by remember { mutableStateOf<CustomerDto?>(null) }
     var ledger by remember { mutableStateOf<LedgerDto?>(null) }
     var collecting by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     LaunchedEffect(reload) {
         runCatching { c = app.session.money.customer(id) }
@@ -269,6 +270,7 @@ private fun CustomerScreen(app: AppState, id: String, onBack: () -> Unit) {
                 color = if (bal > BigDecimal.ZERO) Anylo.colors.warning else Anylo.colors.text)
             Text(listOfNotNull(cust.phone, "${cust.bills ?: 0} bills", cust.spent?.let { "bought ${rs(it)}" }).joinToString(" · "), color = Anylo.colors.text2)
             if (bal > BigDecimal.ZERO && app.can("payment.collect")) PrimaryButton("Collect payment", { collecting = true })
+            if (app.can("customer.manage")) SecondaryButton("Edit customer", { editing = true }, Modifier.fillMaxWidth())
         }
         ledger?.let { l ->
             Text("Statement", fontWeight = FontWeight.SemiBold)
@@ -280,6 +282,13 @@ private fun CustomerScreen(app: AppState, id: String, onBack: () -> Unit) {
         }
     }
     if (collecting) CollectDialog(app, cust) { collecting = false; reload++ }
+    if (editing) EditDialog(app, "Edit customer", listOf(
+        EditField("name", "Name", cust.name), EditField("phone", "Mobile", cust.phone, androidx.compose.ui.text.input.KeyboardType.Phone),
+        EditField("gstin", "GSTIN (optional)", cust.gstin), EditField("limit", "Credit limit ₹ (optional)", cust.creditLimit, androidx.compose.ui.text.input.KeyboardType.Decimal),
+    ), onClose = { editing = false; reload++ }) { v ->
+        app.session.money.editCustomer(cust.id, `in`.anylo.app.core.CustomerEditReq(v["name"]?.ifBlank { null }, v["phone"]?.ifBlank { null },
+            v["gstin"]?.trim()?.uppercase()?.ifBlank { null }, v["limit"]?.ifBlank { null }))
+    }
 }
 
 @Composable
@@ -359,10 +368,20 @@ private fun ExpensesScreen(app: AppState, onBack: () -> Unit) {
     var note by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var managing by remember { mutableStateOf(false) }
+    var editingExpense by remember { mutableStateOf<`in`.anylo.app.core.ExpenseDto?>(null) }
     suspend fun load() { runCatching { page = app.session.money.expenses() } }
     suspend fun loadCats() { runCatching { cats = app.session.money.expenseCategories() } }
     LaunchedEffect(Unit) { loadCats(); load() }
     if (managing) CategoryDialog(app, cats, onChange = { scope.launch { loadCats() } }) { managing = false }
+    editingExpense?.let { e ->
+        var paidBy by remember(e.id) { mutableStateOf(e.method) }
+        EditDialog(app, "Edit ${e.category}", listOf(EditField("amount", "Amount ₹", e.amount, androidx.compose.ui.text.input.KeyboardType.Decimal), EditField("note", "Note", e.note)),
+            onClose = { editingExpense = null; scope.launch { load() } }, deleteLabel = "Delete expense",
+            onDelete = { app.session.money.deleteExpense(e.id) },
+            extra = { Methods(paidBy, listOf("cash", "upi", "card", "bank"), { paidBy = it }) }) { v ->
+            app.session.money.editExpense(e.id, `in`.anylo.app.core.ExpenseEditReq(v["amount"].orEmpty(), paidBy, v["note"]?.ifBlank { null }))
+        }
+    }
     Screen("Expenses", onBack) {
         if (app.can("expense.manage")) SecondaryButton("Manage categories", { managing = true }, Modifier.fillMaxWidth())
         Card {
@@ -381,7 +400,8 @@ private fun ExpensesScreen(app: AppState, onBack: () -> Unit) {
         }
         page?.let { p ->
             Text("This month: ${rs(p.total)}", fontWeight = FontWeight.SemiBold)
-            p.items.forEach { e -> RowItem(e.category, listOfNotNull(e.day, e.method.uppercase(), e.note).joinToString(" · "), rs(e.amount)) }
+            p.items.forEach { e -> RowItem(e.category, listOfNotNull(e.day, e.method.uppercase(), e.note).joinToString(" · "), rs(e.amount),
+                if (app.can("expense.manage")) ({ editingExpense = e }) else null) }
         }
     }
 }
@@ -394,6 +414,7 @@ private fun LabourScreen(app: AppState, onBack: () -> Unit) {
     val manage = app.can("labour.manage")
     var page by remember { mutableStateOf<WorkerPage?>(null) }
     var paying by remember { mutableStateOf<WorkerDto?>(null) }
+    var editingWorker by remember { mutableStateOf<WorkerDto?>(null) }
     var adding by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     suspend fun load() { runCatching { page = app.session.money.workers() }.onFailure { error = app.session.messageOf(it) } }
@@ -420,6 +441,7 @@ private fun LabourScreen(app: AppState, onBack: () -> Unit) {
                         })
                     }
                     Spacer(Modifier.weight(1f))
+                    if (manage) TextButton(onClick = { editingWorker = w }) { Text("Edit") }
                     if (manage) TextButton(onClick = { paying = w }) { Text("Pay") }
                 }
             }
@@ -450,6 +472,16 @@ private fun LabourScreen(app: AppState, onBack: () -> Unit) {
                     AnyloField("UPI ₹", upi, { upi = it }, keyboard = KeyboardType.Decimal)
                 }
             })
+    }
+    editingWorker?.let { w ->
+        val monthlyWage = w.wageType == "monthly"
+        EditDialog(app, "Edit ${w.name}", listOf(
+            EditField("name", "Name", w.name),
+            EditField("wage", if (monthlyWage) "Monthly wage ₹" else "Daily wage ₹", if (monthlyWage) w.monthlyWage else w.dailyWage, androidx.compose.ui.text.input.KeyboardType.Decimal),
+        ), onClose = { editingWorker = null; scope.launch { load() } }) { v ->
+            app.session.money.editWorker(w.id, `in`.anylo.app.core.WorkerEditReq(v["name"].orEmpty().trim(), w.gender, w.wageType,
+                if (monthlyWage) "0" else v["wage"].orEmpty(), if (monthlyWage) v["wage"].orEmpty() else "0"))
+        }
     }
     if (adding) {
         var name by remember { mutableStateOf("") }
@@ -491,6 +523,7 @@ private fun LoansScreen(app: AppState, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf<LoanPage?>(null) }
     var repaying by remember { mutableStateOf<LoanDto?>(null) }
+    var deleting by remember { mutableStateOf<LoanDto?>(null) }
     var adding by remember { mutableStateOf(false) }
     suspend fun load() { runCatching { page = app.session.money.loans() } }
     LaunchedEffect(Unit) { load() }
@@ -499,11 +532,16 @@ private fun LoansScreen(app: AppState, onBack: () -> Unit) {
         page?.items?.forEach { l ->
             RowItem(l.lender, if (l.status == "closed") "Repaid" else "${rs(l.principal)} taken", if (l.status == "open") rs(l.outstanding) else null,
                 if (l.status == "open") ({ repaying = l }) else null)
+            if (app.can("borrowing.manage")) TextButton(onClick = { deleting = l }) { Text("Delete ${l.lender}'s loan (entered by mistake)", color = Anylo.colors.text2) }
         }
         SecondaryButton("Add money borrowed", { adding = true }, Modifier.fillMaxWidth())
     }
     if (adding) AmountDialog("Money borrowed", withName = true, onClose = { adding = false }) { name, amount, method ->
         app.session.money.addLoan(LoanReq(name, amount, method)); load()
+    }
+    deleting?.let { l ->
+        EditDialog(app, "Delete loan", emptyList(), onClose = { deleting = null; scope.launch { load() } }, deleteLabel = "Delete loan",
+            onDelete = { app.session.money.deleteLoan(l.id) }) { }
     }
     repaying?.let { l ->
         AmountDialog("Repay ${l.lender}", initial = l.outstanding, onClose = { repaying = null }) { _, amount, method ->

@@ -80,6 +80,7 @@ internal object CatalogueCache {
 }
 
 private const val NEW_CATEGORY = "__new__"
+private const val MANAGE_CATEGORIES = "__manage__"
 
 private fun qty(s: String) = BigDecimal(s).stripTrailingZeros().toPlainString()
 private fun isLow(v: VariantDto) = BigDecimal(v.reorderLevel) > BigDecimal.ZERO && BigDecimal(v.stockQty) <= BigDecimal(v.reorderLevel)
@@ -187,6 +188,9 @@ fun ProductEditScreen(app: AppState, productId: String?, onDone: () -> Unit) {
     val variants = remember { mutableStateListOf(VariantDto()) }
     var scanFor by remember { mutableStateOf<Int?>(null) } // which variant's barcode the camera fills
     var newCategory by remember { mutableStateOf(false) }
+    var archiving by remember { mutableStateOf(false) }
+    var managingCats by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<CategoryDto?>(null) }
     var cats by remember { mutableStateOf(emptyList<CategoryDto>()) }
     var units by remember { mutableStateOf(emptyList<UnitDto>()) }
     var rates by remember { mutableStateOf(emptyList<RateDto>()) }
@@ -214,8 +218,13 @@ fun ProductEditScreen(app: AppState, productId: String?, onDone: () -> Unit) {
         Card {
             AnyloField("Item name", name, { name = it }, enabled = canManage)
             Picker("Category", listOf(Option("", "No category")) + cats.map { Option(it.id, it.name) } +
-                (if (canManage) listOf(Option(NEW_CATEGORY, "+ New category")) else emptyList()), categoryId.orEmpty()) {
-                if (it == NEW_CATEGORY) newCategory = true else categoryId = it.ifEmpty { null }
+                (if (canManage) listOf(Option(NEW_CATEGORY, "+ New category"), Option(MANAGE_CATEGORIES, "Rename or delete categories…")) else emptyList()),
+                categoryId.orEmpty()) {
+                when (it) {
+                    NEW_CATEGORY -> newCategory = true
+                    MANAGE_CATEGORIES -> managingCats = true
+                    else -> categoryId = it.ifEmpty { null }
+                }
             }
             Picker("Sold in", units.map { Option(it.code, "${it.label} (${it.code})") }, unit) { unit = it }
             AnyloField("HSN code", hsn, { hsn = it.filter(Char::isDigit).take(8) }, keyboard = KeyboardType.Number, enabled = canManage)
@@ -257,9 +266,30 @@ fun ProductEditScreen(app: AppState, productId: String?, onDone: () -> Unit) {
                     busy = false
                 }
             })
+            if (productId != null && canManage) androidx.compose.material3.TextButton(onClick = { archiving = true }, Modifier.fillMaxWidth()) {
+                Text("Remove this item (keeps its sales history)", color = Anylo.colors.danger)
+            }
         }
     }
+    if (archiving && productId != null) EditDialog(app, "Remove $name", emptyList(), onClose = { archiving = false },
+        deleteLabel = "Remove item", onDelete = { app.session.catalogue.archiveProduct(productId); onDone() },
+        extra = { Text("It disappears from Sell and Items. Old bills still show it.", color = Anylo.colors.text2) }) { }
     adjusting?.let { v -> AdjustDialog(app, v, onClose = { adjusting = null; scope.launch { load() } }) }
+    if (managingCats) androidx.compose.material3.AlertDialog(onDismissRequest = { managingCats = false }, title = { Text("Categories") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { managingCats = false }) { Text("Done") } },
+        text = {
+            androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (cats.isEmpty()) Text("No categories yet.", color = Anylo.colors.text2)
+                cats.forEach { c -> RowItem(c.name, null, "Edit") { renaming = c } }
+            }
+        })
+    renaming?.let { c ->
+        EditDialog(app, "Category", listOf(EditField("name", "Name", c.name)), onClose = { renaming = null; scope.launch { runCatching { cats = app.session.catalogue.categories() } } },
+            deleteLabel = "Delete category", onDelete = { app.session.catalogue.deleteCategory(c.id); if (categoryId == c.id) categoryId = null },
+            extra = { Text("Deleting keeps its items; they just have no category.", color = Anylo.colors.text2) }) { v ->
+            app.session.catalogue.renameCategory(c.id, `in`.anylo.app.core.NewCategoryReq(v["name"].orEmpty().trim()))
+        }
+    }
     if (newCategory) {
         var catName by remember { mutableStateOf("") }
         var catError by remember { mutableStateOf<String?>(null) }

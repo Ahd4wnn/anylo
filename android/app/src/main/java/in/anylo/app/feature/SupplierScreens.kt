@@ -26,6 +26,8 @@ import `in`.anylo.app.ui.AnyloField
 import `in`.anylo.app.ui.Anylo
 import `in`.anylo.app.ui.ErrorBanner
 import `in`.anylo.app.ui.PrimaryButton
+import `in`.anylo.app.ui.SecondaryButton
+import androidx.compose.foundation.layout.fillMaxWidth
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 
@@ -53,6 +55,7 @@ private fun SupplierScreen(app: AppState, id: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var led by remember { mutableStateOf<SupplierLedgerDto?>(null) }
     var paying by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     suspend fun load() { runCatching { led = app.session.buying.supplierLedger(id) }.onFailure { error = app.session.messageOf(it) } }
     LaunchedEffect(id) { load() }
@@ -62,10 +65,17 @@ private fun SupplierScreen(app: AppState, id: String, onBack: () -> Unit) {
         ErrorBanner(error)
         Text(if (owe.signum() > 0) "You owe ${rs(l.balance)}" else "Nothing owed", fontWeight = FontWeight.Bold, color = if (owe.signum() > 0) Anylo.colors.warning else Anylo.colors.success)
         if (owe.signum() > 0) PrimaryButton("Pay ${l.supplier.name}", { paying = true })
+        if (app.can("purchase.manage")) SecondaryButton("Edit supplier", { editing = true }, Modifier.fillMaxWidth())
         l.entries.asReversed().forEach { e ->
             val isPay = e.kind == "payment"
             RowItem(if (isPay) "Paid · ${e.ref ?: ""}" else "Bill ${e.ref ?: ""}", e.at?.take(10), (if (isPay) "−" else "+") + rs(if (isPay) e.paid else e.added))
         }
+    }
+    if (editing) EditDialog(app, "Edit supplier", listOf(
+        EditField("name", "Name", l.supplier.name), EditField("phone", "Mobile", l.supplier.phone, androidx.compose.ui.text.input.KeyboardType.Phone),
+        EditField("gstin", "GSTIN (optional)", l.supplier.gstin),
+    ), onClose = { editing = false; scope.launch { load() } }) { v ->
+        app.session.buying.editSupplier(id, `in`.anylo.app.core.SupplierEditReq(v["name"].orEmpty().trim(), v["phone"]?.ifBlank { null }, v["gstin"]?.trim()?.uppercase()?.ifBlank { null }))
     }
     if (paying) {
         var cash by remember { mutableStateOf("") }
