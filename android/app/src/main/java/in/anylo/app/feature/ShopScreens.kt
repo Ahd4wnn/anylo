@@ -183,6 +183,8 @@ private enum class Tab(val label: String, val icon: ImageVector) { Home("Home", 
 @Composable
 fun Shell(app: AppState, me: Me) {
     var tab by remember { mutableStateOf(Tab.Home) }
+    // Back on another tab returns Home; back on Home leaves the app as usual.
+    androidx.activity.compose.BackHandler(enabled = tab != Tab.Home) { tab = Tab.Home }
     Column(Modifier.fillMaxSize().background(Anylo.colors.bg)) {
         Box(Modifier.weight(1f)) {
             when (tab) {
@@ -196,7 +198,11 @@ fun Shell(app: AppState, me: Me) {
         // Typing needs the room more than the tabs do.
         if (!WindowInsets.isImeVisible) NavigationBar(containerColor = Anylo.colors.surface) {
             Tab.entries.forEach { t ->
-                NavigationBarItem(selected = tab == t, onClick = { tab = t }, icon = { Icon(t.icon, null) }, label = { Text(t.label) })
+                NavigationBarItem(selected = tab == t, onClick = { tab = t }, icon = { Icon(t.icon, null) }, label = { Text(t.label) },
+                    colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                        indicatorColor = Anylo.colors.primarySoft, selectedIconColor = Anylo.colors.onPrimarySoft, selectedTextColor = Anylo.colors.text,
+                        unselectedIconColor = Anylo.colors.text2, unselectedTextColor = Anylo.colors.text2,
+                    ))
             }
         }
     }
@@ -238,6 +244,16 @@ fun SettingsScreen(app: AppState, me: Me) {
                         color = Anylo.colors.text2, style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(checked = keepScanning, onCheckedChange = { keepScanning = it; setContinuousScan(ctx, it) })
+            }
+        }
+        Card {
+            Text("Appearance", style = MaterialTheme.typography.titleMedium)
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("system" to "Phone setting", "light" to "Light", "dark" to "Dark").forEach { (m, label) ->
+                    androidx.compose.material3.FilterChip(selected = `in`.anylo.app.ui.ThemeChoice.mode == m,
+                        onClick = { `in`.anylo.app.ui.ThemeChoice.set(ctx, m) }, label = { Text(label) })
+                }
             }
         }
         Card { ChangePasswordContent(app, "Password", "Change password") }

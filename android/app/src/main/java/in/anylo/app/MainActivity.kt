@@ -31,6 +31,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        `in`.anylo.app.ui.ThemeChoice.load(this)
         val session = (application as AnyloApp).session
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")

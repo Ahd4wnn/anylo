@@ -111,6 +111,7 @@ fun SalesScreen(app: AppState) {
 
 @Composable
 private fun InvoiceScreen(app: AppState, id: String, onBack: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onBack) // phone back button closes this page, like the arrow
     val scope = rememberCoroutineScope()
     var r by remember { mutableStateOf<Receipt?>(null) }
     var error by remember { mutableStateOf<String?>(null) }

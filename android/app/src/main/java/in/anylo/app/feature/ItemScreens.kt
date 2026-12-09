@@ -95,6 +95,7 @@ fun ItemsScreen(app: AppState) {
     var error by remember { mutableStateOf<String?>(null) }
     var scanning by remember { mutableStateOf(false) }
     var bulk by remember { mutableStateOf(false) }
+    var labels by remember { mutableStateOf(false) }
     val canManage = app.can("product.manage")
 
     suspend fun reload() {
@@ -106,6 +107,7 @@ fun ItemsScreen(app: AppState) {
 
     editing?.let { id -> ProductEditScreen(app, id.ifEmpty { null }) { editing = null }; return }
     if (bulk) { BulkAddScreen(app) { bulk = false; scope.launch { reload() } }; return }
+    if (labels) { LabelsScreen(app) { labels = false; scope.launch { reload() } }; return }
 
     val shown = all.filter { p ->
         (q.isBlank() || p.name.contains(q, true) || p.variants.any { it.sku?.contains(q, true) == true || it.barcode == q.trim() }) &&
@@ -116,6 +118,7 @@ fun ItemsScreen(app: AppState) {
             Spacer(Modifier.height(20.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Items", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                if (canManage) androidx.compose.material3.TextButton(onClick = { labels = true }) { Text("Labels", fontWeight = FontWeight.SemiBold) }
                 if (canManage) androidx.compose.material3.TextButton(onClick = { bulk = true }) { Text("Add many", fontWeight = FontWeight.SemiBold) }
             }
             Text("${all.size} items", color = Anylo.colors.text2)
@@ -170,6 +173,7 @@ fun ItemsScreen(app: AppState) {
 
 @Composable
 fun ProductEditScreen(app: AppState, productId: String?, onDone: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onDone) // phone back button closes this page, like the arrow
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val canManage = app.can("product.manage")

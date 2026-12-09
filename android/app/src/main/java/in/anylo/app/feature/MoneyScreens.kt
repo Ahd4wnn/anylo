@@ -189,6 +189,7 @@ private fun Stat(label: String, value: String, modifier: Modifier) {
 
 @Composable
 internal fun Screen(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onBack) // phone back button closes this page, like the arrow
     Column(Modifier.fillMaxSize().background(Anylo.colors.bg).statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

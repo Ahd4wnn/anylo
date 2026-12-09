@@ -134,7 +134,13 @@ interface AnyloApi {
 @Serializable data class ImportRowDto(val row: Int, val name: String, val action: String, val errors: List<String> = emptyList())
 @Serializable data class ImportResultDto(val committed: Boolean, val creates: Int, val updates: Int, val errors: Int, val rows: List<ImportRowDto>)
 
+@Serializable data class AssignReq(@SerialName("variant_ids") val variantIds: List<String>)
+@Serializable data class LabelItemReq(@SerialName("variant_id") val variantId: String, val copies: Int)
+@Serializable data class LabelsReq(val items: List<LabelItemReq>, val layout: String, @SerialName("show_mrp") val showMrp: Boolean)
+
 interface CatalogueApi {
+    @POST("products/barcodes/assign") suspend fun assignBarcodes(@Body b: AssignReq): List<VariantDto>
+    @POST("products/labels") suspend fun labels(@Body b: LabelsReq): okhttp3.ResponseBody
     @Multipart @POST("products/import") suspend fun importItems(@Part file: MultipartBody.Part, @retrofit2.http.Query("dry_run") dryRun: Boolean): ImportResultDto
     @GET("products/import/template") suspend fun importTemplate(): okhttp3.ResponseBody
     @GET("products") suspend fun products(@retrofit2.http.Query("q") q: String?, @retrofit2.http.Query("low_stock") low: Boolean = false, @retrofit2.http.Query("limit") limit: Int = 200): ProductPage

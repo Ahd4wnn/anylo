@@ -456,6 +456,7 @@ private fun WeighDialog(p: ProductDto, v: VariantDto, onClose: () -> Unit, onAdd
 
 @Composable
 private fun CartView(app: AppState, scheme: String, canEditPrice: Boolean, onBack: () -> Unit, onPay: () -> Unit, onHeld: () -> Unit, onMessage: (String) -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onBack) // phone back button closes this page, like the arrow
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val cart = (ctx.applicationContext as AnyloApp).cart
@@ -581,7 +582,7 @@ private fun HeldDialog(app: AppState, onClose: () -> Unit, onMessage: (String) -
     // Same bottom-sheet pattern as payment: swipe down or the close button dismisses it.
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val close: () -> Unit = { scope.launch { sheet.hide() }.invokeOnCompletion { onClose() } }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheet, containerColor = Anylo.colors.bg,
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheet, containerColor = Anylo.colors.surface,
         dragHandle = { BottomSheetDefaults.DragHandle(color = Anylo.colors.border) }) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Held bills", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -660,7 +661,7 @@ private fun PaymentDialog(app: AppState, shop: Shop?, total: BigDecimal, onClose
     val close: () -> Unit = { scope.launch { sheet.hide() }.invokeOnCompletion { onClose() } }
     // A saved bill closes the sheet straight away: the counter is ready for the next customer.
     LaunchedEffect(done) { done?.let { sheet.hide(); onSaved(it) } }
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheet, containerColor = Anylo.colors.bg,
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheet, containerColor = Anylo.colors.surface,
         dragHandle = { BottomSheetDefaults.DragHandle(color = Anylo.colors.border) }) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(when { done != null -> "Bill saved"; pin != null -> "Approval needed"; else -> "Pay ${rupees(total)}" },

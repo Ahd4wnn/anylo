@@ -48,6 +48,7 @@ import kotlinx.coroutines.launch
 /** Ported from PlantBill's PrinterScreen: pick a paired printer, paper width, auto-cut, test print. */
 @Composable
 fun PrinterScreen(printer: PrinterController, onBack: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onBack) // phone back button closes this page, like the arrow
     val scope = rememberCoroutineScope()
     var tick by remember { mutableStateOf(0) } // bump to re-read paired devices and permission state
     var selecting by remember { mutableStateOf<String?>(null) }

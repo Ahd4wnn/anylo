@@ -114,6 +114,7 @@ fun Picker(label: String, options: List<Option>, selected: String, onSelect: (St
 
 @Composable
 fun SignupScreen(app: AppState, onLogin: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onLogin) // phone back button closes this page, like the arrow
     val scope = rememberCoroutineScope()
     var states by remember { mutableStateOf(emptyList<Option>()) }
     var types by remember { mutableStateOf(emptyList<Option>()) }

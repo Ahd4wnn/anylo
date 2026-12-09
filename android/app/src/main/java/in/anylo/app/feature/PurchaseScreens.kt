@@ -275,6 +275,7 @@ private enum class CountFilter(val label: String) { All("All"), NotCounted("Not 
 
 @Composable
 private fun CountSheetScreen(app: AppState, id: String, onBack: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onBack) // phone back button closes this page, like the arrow
     val scope = rememberCoroutineScope()
     var c by remember { mutableStateOf<CountDto?>(null) }
     var editing by remember { mutableStateOf<String?>(null) }
