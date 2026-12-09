@@ -1,7 +1,7 @@
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Annotated
+from typing import Annotated, Any
 
-from pydantic import BeforeValidator, PlainSerializer
+from pydantic import BaseModel, BeforeValidator, PlainSerializer
 
 PAISE = Decimal("0.01")
 MILLI = Decimal("0.001")
@@ -46,3 +46,10 @@ Qty = Annotated[
     BeforeValidator(_qty_in),
     PlainSerializer(lambda d: f"{q3(d).normalize():f}", return_type=str),
 ]
+
+
+def keep_unsent[BaseModelT: BaseModel](data: BaseModelT, before: Any) -> BaseModelT:
+    """An edit that only sends some fields (e.g. from the phone) keeps the rest as they were."""
+    sent = data.model_dump(exclude_unset=True)
+    base = {k: before[k] for k in type(data).model_fields if k in before}
+    return type(data).model_validate(base | sent)

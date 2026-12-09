@@ -172,6 +172,8 @@ interface CatalogueApi {
 @Serializable data class CartSnapshot(
     val lines: List<CartLine> = emptyList(), val customer: CartCustomer = CartCustomer(), val b2b: Boolean = false,
     val discountType: String = "flat", val discountValue: String = "", val remarks: String = "",
+    // Set while an old bill is being changed: saving updates that bill instead of making a new one.
+    val editingId: String? = null, val editingNumber: String? = null,
 )
 
 @Serializable data class LineReq(@SerialName("variant_id") val variantId: String? = null, val custom: CustomItem? = null, val qty: String, @SerialName("unit_price") val unitPrice: String)
@@ -188,6 +190,8 @@ interface CatalogueApi {
 @Serializable data class ReceiptLine(
     val id: String = "", @SerialName("returned_qty") val returnedQty: String = "0", val name: String, @SerialName("variant_name") val variantName: String? = null, val hsn: String? = null, val qty: String, val unit: String,
     @SerialName("unit_price") val unitPrice: String, val discount: String, @SerialName("tax_rate") val taxRate: String, @SerialName("line_total") val lineTotal: String,
+    @SerialName("variant_id") val variantId: String? = null, @SerialName("price_includes_tax") val priceIncludesTax: Boolean? = null,
+    @SerialName("tax_rate_id") val taxRateId: String? = null,
 )
 @Serializable data class TaxRow(val rate: String, val taxable: String, val cgst: String, val sgst: String, val igst: String)
 @Serializable data class Totals(
@@ -200,7 +204,7 @@ interface CatalogueApi {
 @Serializable data class Receipt(
     val id: String, val number: String, val title: String, @SerialName("composition_note") val compositionNote: String? = null,
     val status: String, @SerialName("cancel_reason") val cancelReason: String? = null, @SerialName("issued_at") val issuedAt: String,
-    @SerialName("handed_over") val handedOver: Boolean, @SerialName("customer_id") val customerId: String? = null, val shop: ReceiptShop, val buyer: ReceiptBuyer? = null,
+    @SerialName("handed_over") val handedOver: Boolean, @SerialName("is_edited") val isEdited: Boolean = false, @SerialName("customer_id") val customerId: String? = null, val shop: ReceiptShop, val buyer: ReceiptBuyer? = null,
     @SerialName("place_of_supply") val placeOfSupply: String, @SerialName("supply_type") val supplyType: String,
     @SerialName("state_tax_label") val stateTaxLabel: String, @SerialName("reverse_charge") val reverseCharge: String,
     val lines: List<ReceiptLine>, @SerialName("tax_summary") val taxSummary: List<TaxRow>, val totals: Totals,
@@ -219,6 +223,7 @@ interface CatalogueApi {
 
 interface SalesApi {
     @POST("invoices") suspend fun checkout(@Body b: CheckoutReq): Receipt
+    @PUT("invoices/{id}") suspend fun editBill(@Path("id") id: String, @Body b: CheckoutReq): Receipt
     @GET("invoices") suspend fun list(@Query("q") q: String?, @Query("from") from: String?, @Query("to") to: String?): InvoicePage
     @GET("invoices/{id}") suspend fun get(@Path("id") id: String): Receipt
     @POST("invoices/{id}/cancel") suspend fun cancel(@Path("id") id: String, @Body b: CancelReq): Receipt

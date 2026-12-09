@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.database import Actor
 from app.errors import AppError
 from app.schemas.backoffice import CollectIn, CustomerIn
+from app.schemas.money import keep_unsent
 from app.services import audit
 from app.services.gst.india import fy_label
 from app.services.sales import _pin_ok, _q, _today, next_number, shop_ctx
@@ -154,6 +155,7 @@ def create(db: Session, actor: Actor, data: CustomerIn) -> dict[str, Any]:
 
 def update(db: Session, actor: Actor, customer_id: UUID, data: CustomerIn) -> dict[str, Any]:
     before = _row(db, actor, customer_id)
+    data = keep_unsent(data, before._mapping)
     try:
         _q(
             db,

@@ -60,7 +60,7 @@ import java.time.format.DateTimeFormatter
 private fun whenText(iso: String, pattern: String) = runCatching { OffsetDateTime.parse(iso).format(DateTimeFormatter.ofPattern(pattern)) }.getOrDefault("")
 
 @Composable
-fun SalesScreen(app: AppState) {
+fun SalesScreen(app: AppState, onEditBill: () -> Unit = {}) {
     var openId by remember { mutableStateOf<String?>(null) }
     var q by remember { mutableStateOf("") }
     var days by remember { mutableStateOf(0L) } // 0 = today
@@ -74,7 +74,7 @@ fun SalesScreen(app: AppState) {
         runCatching { app.session.sales.list(q.ifBlank { null }, today.minusDays(days).toString(), today.toString()) }
             .onSuccess { page = it; error = null }.onFailure { error = app.session.messageOf(it) }
     }
-    openId?.let { InvoiceScreen(app, it) { openId = null }; return }
+    openId?.let { InvoiceScreen(app, it, onEditBill = { openId = null; onEditBill() }) { openId = null }; return }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(20.dp))
@@ -110,9 +110,10 @@ fun SalesScreen(app: AppState) {
 }
 
 @Composable
-private fun InvoiceScreen(app: AppState, id: String, onBack: () -> Unit) {
+private fun InvoiceScreen(app: AppState, id: String, onEditBill: () -> Unit, onBack: () -> Unit) {
     androidx.activity.compose.BackHandler(onBack = onBack) // phone back button closes this page, like the arrow
     val scope = rememberCoroutineScope()
+    val cart = (androidx.compose.ui.platform.LocalContext.current.applicationContext as `in`.anylo.app.AnyloApp).cart
     var r by remember { mutableStateOf<Receipt?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -127,6 +128,8 @@ private fun InvoiceScreen(app: AppState, id: String, onBack: () -> Unit) {
             Text(r?.number ?: "Bill", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             if (r?.status == "issued" && app.can("credit_note.create") && r?.lines?.any { BigDecimal(it.returnedQty) < BigDecimal(it.qty) } == true)
                 TextButton(onClick = { returning = true }) { Text("Return") }
+            if (r?.status == "issued" && app.can("invoice.edit") && r?.lines?.all { BigDecimal(it.returnedQty).signum() == 0 } == true)
+                TextButton(onClick = { r?.let { editIntoCart(cart, it); onEditBill() } }) { Text("Edit") }
             if (r?.status == "issued" && app.can("invoice.cancel")) TextButton(onClick = { cancelling = true }) { Text("Cancel bill", color = Anylo.colors.danger) }
         }
         ErrorBanner(error)
@@ -134,7 +137,7 @@ private fun InvoiceScreen(app: AppState, id: String, onBack: () -> Unit) {
         val bill = r ?: return@Column
         ReceiptActions(app, bill) { message = it }
         Card {
-            Text(if (bill.status == "cancelled") "${bill.title} · CANCELLED" else bill.title, fontWeight = FontWeight.Bold)
+            Text(if (bill.status == "cancelled") "${bill.title} · CANCELLED" else bill.title + if (bill.isEdited) " · Edited" else "", fontWeight = FontWeight.Bold)
             Text(whenText(bill.issuedAt, "dd MMM yyyy, hh:mm a"), color = Anylo.colors.text2)
             bill.cancelReason?.let { Text("Reason: $it", color = Anylo.colors.danger) }
             bill.buyer?.let { b -> Text("Bill to: " + listOfNotNull(b.name, b.phone, b.gstin).joinToString(" · ")) }
@@ -233,4 +236,28 @@ private fun ReturnDialog(app: AppState, r: Receipt, onClose: () -> Unit, onDone:
                 }
             }
         })
+}
+
+
+/** Puts a saved bill back on Sell so the owner can change it; saving then updates the same bill number. */
+private fun editIntoCart(cart: `in`.anylo.app.core.Cart, r: `in`.anylo.app.core.Receipt) {
+    val lines = r.lines.map { l ->
+        `in`.anylo.app.core.CartLine(
+            key = java.util.UUID.randomUUID().toString(), variantId = l.variantId,
+            custom = if (l.variantId == null) `in`.anylo.app.core.CustomItem(l.name, l.taxRateId, l.hsn, l.unit) else null,
+            name = l.name, variantName = l.variantName, unit = l.unit, qty = l.qty, unitPrice = l.unitPrice, salePrice = l.unitPrice,
+            rate = l.taxRate, inclusive = l.priceIncludesTax ?: true,
+        )
+    }
+    val b = r.buyer
+    cart.load(
+        `in`.anylo.app.core.CartSnapshot(
+            lines = lines,
+            customer = `in`.anylo.app.core.CartCustomer(b?.name.orEmpty(), b?.phone.orEmpty(), b?.gstin.orEmpty()),
+            b2b = !b?.gstin.isNullOrBlank(),
+            // Line and bill discounts come back as one flat discount on the whole bill.
+            discountType = "flat", discountValue = r.totals.discountTotal.takeIf { BigDecimal(it).signum() > 0 }.orEmpty(),
+            editingId = r.id, editingNumber = r.number,
+        ),
+    )
 }

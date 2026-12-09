@@ -54,3 +54,20 @@ def test_expense_edit_cannot_move_into_the_future(c: TestClient) -> None:
         },
     )
     assert r.status_code == 422 and r.json()["code"] == "expense.future"
+
+
+def test_phone_edit_keeps_fields_it_did_not_send(c: TestClient) -> None:
+    h = signup(c)
+    cust = c.post(
+        "/v1/customers",
+        headers=h,
+        json={"phone": "9876512345", "name": "Asha", "email": "asha@x.in", "notes": "VIP"},
+    ).json()
+    c.put(f"/v1/customers/{cust['id']}", headers=h, json={"name": "Asha K", "credit_limit": "500"})
+    got = c.get(f"/v1/customers/{cust['id']}", headers=h).json()
+    assert (got["name"], got["email"], got["notes"], got["credit_limit"]) == (
+        "Asha K",
+        "asha@x.in",
+        "VIP",
+        "500.00",
+    )

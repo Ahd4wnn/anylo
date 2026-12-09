@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.database import Actor
 from app.errors import AppError
+from app.schemas.money import keep_unsent
 from app.schemas.purchasing import CountIn, CountLineIn, PurchaseIn, SupplierIn, SupplierPayIn
 from app.services import audit
 from app.services.catalogue import _move
@@ -64,6 +65,8 @@ def _supplier(db: Session, actor: Actor, sid: UUID) -> Any:
 def save_supplier(
     db: Session, actor: Actor, data: SupplierIn, sid: UUID | None = None
 ) -> dict[str, Any]:
+    if sid:
+        data = keep_unsent(data, _supplier(db, actor, sid)._mapping)
     state = data.state_code or (data.gstin[:2] if data.gstin else None)
     vals = {
         "n": data.name.strip(),

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.database import Actor
 from app.errors import AppError
 from app.schemas.backoffice import AttendanceIn, LabourPayIn, WorkerIn
+from app.schemas.money import keep_unsent
 from app.services import audit
 from app.services.backoffice import _at, _pay, _reverse
 from app.services.labour_wages import (
@@ -167,8 +168,9 @@ def create_worker(db: Session, actor: Actor, data: WorkerIn) -> dict[str, Any]:
 
 
 def update_worker(db: Session, actor: Actor, wid: UUID, data: WorkerIn) -> dict[str, Any]:
-    _check_wage(data)
     before = _worker(db, actor, wid)
+    data = keep_unsent(data, before._mapping)
+    _check_wage(data)
     _q(
         db,
         "UPDATE labourers SET name = :n, phone = :p, aadhaar_last4 = :a, gender = :g, wage_type = :wt, daily_wage = :dw,"

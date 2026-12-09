@@ -192,7 +192,7 @@ fun Shell(app: AppState, me: Me) {
                 Tab.Settings -> SettingsScreen(app, me)
                 Tab.Items -> ItemsScreen(app)
                 Tab.Sell -> PosScreen(app)
-                Tab.Sales -> SalesScreen(app)
+                Tab.Sales -> SalesScreen(app) { tab = Tab.Sell }
             }
         }
         // Typing needs the room more than the tabs do.

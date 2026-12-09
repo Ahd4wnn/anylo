@@ -264,6 +264,7 @@ fun PosScreen(app: AppState) {
     if (showCart) {
         CartView(app, scheme, canEditPrice, onBack = { showCart = false }, onPay = { paying = totals?.grandTotal }, onHeld = { heldOpen = true }, onMessage = { message = it })
     } else Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        EditingBanner(cart)
         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 q, { q = it }, Modifier.weight(1f).onScanEnter({ q }, ::addCode),
@@ -465,6 +466,7 @@ private fun CartView(app: AppState, scheme: String, canEditPrice: Boolean, onBac
     var customerOpen by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        EditingBanner((LocalContext.current.applicationContext as AnyloApp).cart)
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to items") }
             Text("Bill", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
@@ -647,7 +649,9 @@ private fun PaymentDialog(app: AppState, shop: Shop?, total: BigDecimal, onClose
 
     fun submit(approval: String?) = scope.launch {
         busy = true; error = null
-        runCatching { app.session.sales.checkout(cart.checkoutBody(payments, cart.idempotencyKey!!, approval)) }
+        val body = cart.checkoutBody(payments, cart.idempotencyKey!!, approval)
+        val editing = cart.state.editingId
+        runCatching { if (editing != null) app.session.sales.editBill(editing, body) else app.session.sales.checkout(body) }
             .onSuccess { r -> done = r; cart.clear() }
             .onFailure {
                 val (code, msg) = app.session.errorOf(it)
@@ -819,5 +823,16 @@ private fun AddedBanner(a: AddedNote, onUndo: () -> Unit, onView: (() -> Unit)?)
         }
         TextButton(onClick = onUndo) { Text("Undo", fontWeight = FontWeight.SemiBold) }
         onView?.let { TextButton(onClick = it) { Text("Bill", fontWeight = FontWeight.SemiBold) } }
+    }
+}
+
+
+/** While an old bill is open for changes, say so plainly; saving updates that bill, Cancel goes back to a new bill. */
+@Composable
+private fun EditingBanner(cart: `in`.anylo.app.core.Cart) {
+    val number = cart.state.editingNumber ?: return
+    Row(Modifier.fillMaxWidth().background(Anylo.colors.warningSoft).padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Editing bill $number. Saving updates it.", Modifier.weight(1f), color = Anylo.colors.warning, fontWeight = FontWeight.SemiBold)
+        TextButton(onClick = { cart.clear() }) { Text("Cancel edit") }
     }
 }
