@@ -170,6 +170,10 @@ class ImportResult(BaseModel):
     rows: list[ImportRow]
 
 
+class AssignBarcodesIn(BaseModel):
+    variant_ids: list[UUID] = Field(min_length=1, max_length=500)
+
+
 class LabelItem(BaseModel):
     variant_id: UUID
     copies: int = Field(default=1, ge=1, le=500)

@@ -499,6 +499,7 @@ def labels_pdf(db: Session, actor: Actor, data: LabelsIn) -> bytes:
     from reportlab.pdfgen import canvas
 
     ids = [i.variant_id for i in data.items]
+    cat.assign_barcodes(db, actor, ids)  # an item never prints with only its SKU
     rows = {
         r.id: r
         for r in _q(
@@ -549,7 +550,13 @@ def labels_pdf(db: Session, actor: Actor, data: LabelsIn) -> bytes:
             d.add(widget)
             renderPDF.draw(d, c, x + pad, y + pad + (7 if not small else 5))
         else:
-            widget.drawOn(c, x + pad - 4, y + pad + (7 if not small else 5))
+            # Long codes would run off a small label: squeeze the bars to fit its width.
+            fit = min(1.0, (w - 2 * pad) / max(widget.width, 1))
+            c.saveState()
+            c.translate(x + pad, y + pad + (7 if not small else 5))
+            c.scale(fit, 1)
+            widget.drawOn(c, 0, 0)
+            c.restoreState()
         c.setFont(font, 7 if small else 9)
         price = f"{rupee}{r.sale_price:,.2f}"
         if data.show_mrp and r.mrp is not None and r.mrp != r.sale_price:

@@ -232,6 +232,35 @@ def next_ean(db: Session, shop_id: UUID) -> str:
     return body + ean13_check(body)
 
 
+def assign_barcodes(db: Session, actor: Actor, variant_ids: list[UUID]) -> list[dict[str, Any]]:
+    """Give every listed variant without a barcode its own internal EAN-13, saved, so labels always scan."""
+    sid = shop_id_of(actor)
+    missing = (
+        _q(
+            db,
+            "SELECT id FROM product_variants WHERE id = ANY(:ids) AND shop_id = :s AND (barcode IS NULL OR barcode = '')"
+            " ORDER BY created_at",
+            ids=variant_ids,
+            s=sid,
+        )
+        .scalars()
+        .all()
+    )
+    for vid in missing:
+        code = next_ean(db, sid)
+        _q(db, "UPDATE product_variants SET barcode = :b WHERE id = :i", b=code, i=vid)
+        audit.record(db, actor, "variant", vid, "assign_barcode", None, {"barcode": code})
+    return [
+        r._asdict()
+        for r in _q(
+            db,
+            f"SELECT {VARIANT_COLS} FROM product_variants WHERE id = ANY(:ids) AND shop_id = :s",
+            ids=variant_ids,
+            s=sid,
+        )
+    ]
+
+
 def _shop_default_inclusive(db: Session, shop_id: UUID) -> bool:
     return bool(
         _q(

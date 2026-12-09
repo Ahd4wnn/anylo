@@ -276,6 +276,8 @@ def update_expense(db: Session, actor: Actor, eid: UUID, data: ExpenseIn) -> dic
     if not before:
         raise AppError("expense.not_found", "This expense was not found.", 404)
     day = data.occurred_on or before.occurred_on
+    if day > _today(ctx):
+        raise AppError("expense.future", "An expense can't be dated in the future.", 422)
     cat_id, cat_name = _category(db, actor, data)
     _q(
         db,

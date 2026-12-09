@@ -388,7 +388,7 @@ def test_cancel_reverses_stock_and_keeps_number(c: TestClient) -> None:
     assert nxt["number"].endswith("00002")  # cancelled number is never reused
 
 
-def test_edit_only_before_handover(c: TestClient) -> None:
+def test_edit_bill_even_after_printing(c: TestClient) -> None:
     h = signup(c)
     v = item(c, h, "Pen", "10.00", stock="10")
     r = bill(
@@ -405,8 +405,26 @@ def test_edit_only_before_handover(c: TestClient) -> None:
     assert (
         c.get(f"/v1/invoices/{r['id']}/pdf", headers=h).content[:4] == b"%PDF"
     )  # PDF counts as handing over
-    late = c.put(f"/v1/invoices/{r['id']}", headers=h, json=body)
-    assert late.status_code == 409 and late.json()["code"] == "invoice.handed_over"
+    # Printing or sharing no longer locks a bill: owners fix mistakes until the GST filing date.
+    again = c.put(f"/v1/invoices/{r['id']}", headers=h, json=body | {"idempotency_key": "f" * 10})
+    assert again.status_code == 200, again.text
+    rec = c.get(f"/v1/invoices/{r['id']}", headers=h).json()
+    assert rec["lines"][0]["variant_id"] == v and rec["lines"][0]["price_includes_tax"] is not None
+    assert c.put(f"/v1/invoices/{r['id']}", headers=staff(c, h), json=body).status_code == 403
+
+
+def test_edit_window_follows_gst_filing() -> None:
+    from datetime import date
+
+    from app.services.sales import editable_until_filing as ok
+
+    assert ok(date(2026, 12, 1), date(2026, 12, 31))  # this month
+    assert ok(
+        date(2026, 11, 30), date(2026, 12, 10)
+    )  # last month, before GSTR-1 is due on the 11th
+    assert not ok(date(2026, 11, 30), date(2026, 12, 11))
+    assert not ok(date(2026, 10, 31), date(2026, 12, 5))  # two months back
+    assert ok(date(2026, 12, 20), date(2027, 1, 3))  # across the year end
 
 
 def test_stock_guard_preview_and_held_bills(c: TestClient) -> None:

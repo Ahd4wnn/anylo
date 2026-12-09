@@ -10,6 +10,7 @@ from app.data.presets import PRESETS
 from app.deps import DB, CurrentActor, require
 from app.schemas.catalogue import (
     AdjustIn,
+    AssignBarcodesIn,
     CategoryIn,
     CategoryOut,
     ImportResult,
@@ -142,6 +143,11 @@ def export_products(actor: CurrentActor, db: DB) -> Response:
 @router.post("/products/photos/zip", dependencies=MANAGE)
 async def photos_zip(file: UploadFile, actor: CurrentActor, db: DB) -> dict[str, list[str]]:
     return io_svc.photos_zip(db, actor, await file.read(250 * 1024 * 1024))
+
+
+@router.post("/products/barcodes/assign", dependencies=MANAGE)
+def assign_barcodes(data: AssignBarcodesIn, actor: CurrentActor, db: DB) -> Any:
+    return svc.assign_barcodes(db, actor, data.variant_ids)
 
 
 @router.post("/products/labels", dependencies=MANAGE)

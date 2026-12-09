@@ -2,7 +2,7 @@
 
 import secrets
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -645,23 +645,25 @@ def _reverse(db: Session, actor: Actor, inv: Any, reason: str) -> None:
     )
 
 
-def _guard_change(actor: Actor, ctx: ShopCtx, inv: Any, *, editing: bool) -> None:
+def _guard_change(actor: Actor, ctx: ShopCtx, inv: Any) -> None:
     if actor.role not in ("owner", "manager"):
         raise AppError("auth.forbidden", "Only an owner or manager can change a bill.", 403)
     if inv.status != "issued":
         raise AppError("invoice.cancelled", "This bill is already cancelled.", 409)
-    if _today(ctx, inv.issued_at) != _today(ctx):
+    if not editable_until_filing(_today(ctx, inv.issued_at), _today(ctx)):
         raise AppError(
             "invoice.too_late",
-            "Bills can only be changed on the day they were made. Use a return (credit note) instead.",
+            "Bills older than last month's GST filing can't be changed. Use a return (credit note) instead.",
             409,
         )
-    if editing and inv.handed_over_at:
-        raise AppError(
-            "invoice.handed_over",
-            "This bill was already printed or shared. Cancel and make a new one instead.",
-            409,
-        )
+
+
+def editable_until_filing(bill_day: date, today: date) -> bool:
+    """A bill can change until its month's GSTR-1 is due: this month, or last month up to the 10th."""
+    if (bill_day.year, bill_day.month) == (today.year, today.month):
+        return True
+    last = today.replace(day=1) - timedelta(days=1)
+    return (bill_day.year, bill_day.month) == (last.year, last.month) and today.day <= 10
 
 
 def _no_returns(db: Session, inv: Any) -> None:
@@ -678,7 +680,7 @@ def _no_returns(db: Session, inv: Any) -> None:
 def cancel(db: Session, actor: Actor, invoice_id: UUID, reason: str) -> dict[str, Any]:
     ctx = shop_ctx(db, actor)
     inv = _invoice_row(db, actor, invoice_id)
-    _guard_change(actor, ctx, inv, editing=False)
+    _guard_change(actor, ctx, inv)
     _no_returns(db, inv)
     _reverse(db, actor, inv, f"Cancelled {inv.number}")
     _q(
@@ -705,7 +707,7 @@ def edit(db: Session, actor: Actor, invoice_id: UUID, body: CheckoutIn) -> dict[
     """Rewrite a bill that nobody has seen yet. Keeps its number and time; stock and payments are re-posted."""
     ctx = shop_ctx(db, actor)
     inv = _invoice_row(db, actor, invoice_id)
-    _guard_change(actor, ctx, inv, editing=True)
+    _guard_change(actor, ctx, inv)
     _no_returns(db, inv)
     p = price_cart(db, actor, ctx, body)
     paid = sum((pm.amount for pm in body.payments), ZERO)
@@ -796,6 +798,13 @@ def receipt(
         " JOIN shop_tax_profiles t ON t.shop_id = s.id WHERE s.id = :s",
         s=inv.shop_id,
     ).one()
+    custom_rates = {
+        (r.rate, r.kind): r.id
+        for r in _q(
+            db,
+            "SELECT DISTINCT ON (rate, kind) id, rate, kind FROM gst_rates WHERE is_active ORDER BY rate, kind",
+        )
+    }
     lines = _q(
         db, "SELECT * FROM invoice_lines WHERE invoice_id = :i ORDER BY line_no", i=inv.id
     ).all()
@@ -863,6 +872,13 @@ def receipt(
             {
                 "id": ln.id,
                 "returned_qty": ln.returned_qty,
+                # Enough to put the bill back in the cart for an edit.
+                "variant_id": ln.variant_id,
+                "line_discount": ln.line_discount,
+                "price_includes_tax": ln.price_includes_tax,
+                "tax_rate_id": None
+                if ln.variant_id
+                else custom_rates.get((ln.tax_rate, ln.rate_kind)),
                 "name": ln.name,
                 "variant_name": ln.variant_name,
                 "hsn": ln.hsn_code,
