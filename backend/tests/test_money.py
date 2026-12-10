@@ -285,6 +285,16 @@ def test_salesperson_return_goes_through_approval(c: TestClient) -> None:
         },
     )
     assert r.status_code == 202 and r.json()["approval_required"]
+    again = c.post(
+        "/v1/credit-notes",
+        headers=s,
+        json={
+            "invoice_id": inv["id"],
+            "lines": [{"invoice_line_id": line_id, "qty": "1"}],
+            "idempotency_key": key(),
+        },
+    )
+    assert again.status_code == 409  # one waiting return per bill, not one per tap
     assert c.get("/v1/credit-notes", headers=h).json()["items"] == []
     stock = lambda: c.get("/v1/products", headers=h).json()["items"][0]["variants"][0]["stock_qty"]
     before = stock()

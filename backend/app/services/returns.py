@@ -89,6 +89,16 @@ def create(db: Session, actor: Actor, body: CreditNoteIn) -> tuple[dict[str, Any
     if actor.role == "salesperson" and not _pin_ok(db, ctx, body.approval_pin):
         from app.services import approvals
 
+        if _q(
+            db,
+            "SELECT 1 FROM approval_requests WHERE ref_id = :i AND kind = 'return' AND status = 'pending'",
+            i=inv.id,
+        ).first():
+            raise AppError(
+                "credit_note.pending",
+                "A return on this bill is already waiting for the owner or manager to approve.",
+                409,
+            )
         total = sum((p["line_total"] for p in priced), ZERO)
         rid = approvals.request(
             db,
