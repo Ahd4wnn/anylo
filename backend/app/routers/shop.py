@@ -11,9 +11,9 @@ from app.schemas.shop import (
     OnboardingOut,
     ShopOut,
     ShopPatch,
-    StaffCreated,
     StaffIn,
     StaffOut,
+    StaffPasswordIn,
     StaffPatch,
     TaxProfileIn,
 )
@@ -91,13 +91,12 @@ def list_staff(actor: CurrentActor, db: DB) -> Any:
 
 @router.post(
     "/shop/staff",
-    response_model=StaffCreated,
+    response_model=StaffOut,
     status_code=201,
     dependencies=[Depends(require("staff.salespeople"))],
 )
 def create_staff(data: StaffIn, actor: CurrentActor, db: DB) -> Any:
-    u, password = svc.create_staff(db, actor, data)
-    return {**u._asdict(), "temporary_password": password}
+    return svc.create_staff(db, actor, data)
 
 
 @router.patch(
@@ -111,9 +110,15 @@ def update_staff(user_id: UUID, data: StaffPatch, actor: CurrentActor, db: DB) -
 
 @router.post(
     "/shop/staff/{user_id}/reset-password",
-    response_model=StaffCreated,
+    response_model=StaffOut,
     dependencies=[Depends(require("staff.salespeople"))],
 )
-def reset_staff_password(user_id: UUID, actor: CurrentActor, db: DB) -> Any:
-    u, password = svc.reset_staff_password(db, actor, user_id)
-    return {**u._asdict(), "temporary_password": password}
+def set_staff_password(user_id: UUID, data: StaffPasswordIn, actor: CurrentActor, db: DB) -> Any:
+    return svc.set_staff_password(db, actor, user_id, data.password)
+
+
+@router.delete(
+    "/shop/staff/{user_id}", status_code=204, dependencies=[Depends(require("staff.salespeople"))]
+)
+def delete_staff(user_id: UUID, actor: CurrentActor, db: DB) -> None:
+    svc.delete_staff(db, actor, user_id)

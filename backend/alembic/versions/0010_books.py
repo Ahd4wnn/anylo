@@ -19,16 +19,22 @@ TABLES = ("filings", "bank_accounts", "bank_lines", "fixed_assets", "book_locks"
 def upgrade() -> None:
     x = op.execute
     # GST rate kind on every line, so composition turnover and Table 8 can tell exempt / nil / non-GST sales apart.
-    x("ALTER TABLE invoice_lines ADD COLUMN rate_kind text NOT NULL DEFAULT 'taxable' CHECK (rate_kind IN ('taxable','nil','exempt','non_gst'))")
+    x(
+        "ALTER TABLE invoice_lines ADD COLUMN rate_kind text NOT NULL DEFAULT 'taxable' CHECK (rate_kind IN ('taxable','nil','exempt','non_gst'))"
+    )
     x("""
     UPDATE invoice_lines l SET rate_kind = r.kind FROM product_variants v JOIN products p ON p.id = v.product_id
       JOIN gst_rates r ON r.id = p.tax_rate_id WHERE v.id = l.variant_id AND r.kind <> 'taxable'""")
 
     # Accountant (CA) login: read-only, shop-bound like staff.
     x("ALTER TABLE users DROP CONSTRAINT users_role_check")
-    x("ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin','support','owner','manager','salesperson','accountant'))")
+    x(
+        "ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin','support','owner','manager','salesperson','accountant'))"
+    )
     x("ALTER TABLE users DROP CONSTRAINT users_check")
-    x("ALTER TABLE users ADD CONSTRAINT users_check CHECK ((role IN ('manager','salesperson','accountant')) = (shop_id IS NOT NULL))")
+    x(
+        "ALTER TABLE users ADD CONSTRAINT users_check CHECK ((role IN ('manager','salesperson','accountant')) = (shop_id IS NOT NULL))"
+    )
 
     x("""
     CREATE TABLE filings (
@@ -56,9 +62,13 @@ def upgrade() -> None:
       created_at timestamptz NOT NULL DEFAULT now(),
       deleted_at timestamptz
     )""")
-    x("CREATE UNIQUE INDEX bank_accounts_default ON bank_accounts (shop_id) WHERE is_default AND deleted_at IS NULL")
+    x(
+        "CREATE UNIQUE INDEX bank_accounts_default ON bank_accounts (shop_id) WHERE is_default AND deleted_at IS NULL"
+    )
     # Non-cash money is placed in a bank account; NULL means the shop's default account.
-    x("ALTER TABLE payments ADD COLUMN bank_account_id uuid REFERENCES bank_accounts(id) ON DELETE SET NULL")
+    x(
+        "ALTER TABLE payments ADD COLUMN bank_account_id uuid REFERENCES bank_accounts(id) ON DELETE SET NULL"
+    )
     x("""
     CREATE TABLE bank_lines (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -72,10 +82,14 @@ def upgrade() -> None:
       imported_at timestamptz NOT NULL DEFAULT now(),
       UNIQUE (bank_account_id, txn_date, amount, reference, description)
     )""")
-    x("CREATE UNIQUE INDEX bank_lines_payment ON bank_lines (payment_id) WHERE payment_id IS NOT NULL")
+    x(
+        "CREATE UNIQUE INDEX bank_lines_payment ON bank_lines (payment_id) WHERE payment_id IS NOT NULL"
+    )
 
     # Opening cash at the day the shop starts keeping books in Anylo.
-    x("ALTER TABLE shops ADD COLUMN books_start date, ADD COLUMN opening_cash numeric(12,2) NOT NULL DEFAULT 0")
+    x(
+        "ALTER TABLE shops ADD COLUMN books_start date, ADD COLUMN opening_cash numeric(12,2) NOT NULL DEFAULT 0"
+    )
 
     # Expenses: the supplier's GST bill, ITC, and reverse charge (rent from a registered landlord, GTA freight, legal fees).
     x("""
@@ -130,6 +144,10 @@ def downgrade() -> None:
     x("ALTER TABLE invoice_lines DROP COLUMN rate_kind")
     x("DELETE FROM users WHERE role = 'accountant'")
     x("ALTER TABLE users DROP CONSTRAINT users_role_check")
-    x("ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin','support','owner','manager','salesperson'))")
+    x(
+        "ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin','support','owner','manager','salesperson'))"
+    )
     x("ALTER TABLE users DROP CONSTRAINT users_check")
-    x("ALTER TABLE users ADD CONSTRAINT users_check CHECK ((role IN ('manager','salesperson')) = (shop_id IS NOT NULL))")
+    x(
+        "ALTER TABLE users ADD CONSTRAINT users_check CHECK ((role IN ('manager','salesperson')) = (shop_id IS NOT NULL))"
+    )

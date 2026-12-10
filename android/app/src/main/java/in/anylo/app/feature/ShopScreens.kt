@@ -296,8 +296,17 @@ fun StaffCard(app: AppState) {
     editing?.let { s ->
         var role by remember(s.id) { mutableStateOf(s.role) }
         val roles = listOf("salesperson" to "Salesperson") + if (app.can("staff.managers")) listOf("manager" to "Manager") else emptyList()
-        EditDialog(app, "Edit ${s.fullName}", listOf(EditField("name", "Name", s.fullName)), onClose = { editing = null; scope.launch { reload() } },
-            extra = { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { roles.forEach { (r, l) -> androidx.compose.material3.FilterChip(selected = role == r, onClick = { role = r }, label = { Text(l) }) } } }) { v ->
+        var settingPw by remember(s.id) { mutableStateOf(false) }
+        if (settingPw) EditDialog(app, "New password for ${s.fullName}", listOf(EditField("pw", "New password (8+ characters)", "", KeyboardType.Password)),
+            onClose = { settingPw = false; editing = null }) { v ->
+            val pw = v["pw"].orEmpty()
+            require(pw.length >= 8) { "Use at least 8 characters." }
+            app.session.api.setStaffPassword(s.id, `in`.anylo.app.core.StaffPasswordReq(pw))
+        } else EditDialog(app, "Edit ${s.fullName}", listOf(EditField("name", "Name", s.fullName)), onClose = { editing = null; scope.launch { reload() } },
+            deleteLabel = "Delete staff", onDelete = { app.session.api.deleteStaff(s.id) },
+            extra = {
+                TextButton(onClick = { settingPw = true }) { Text("Set a new password") }
+                androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { roles.forEach { (r, l) -> androidx.compose.material3.FilterChip(selected = role == r, onClick = { role = r }, label = { Text(l) }) } } }) { v ->
             app.session.api.editStaff(s.id, `in`.anylo.app.core.StaffEditReq(v["name"].orEmpty().trim(), role))
         }
     }
@@ -307,8 +316,8 @@ fun StaffCard(app: AppState) {
             title = { Text("Login details") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Share these with ${c.fullName}. This password is shown only once.")
-                    Text("Email: ${c.email}\nPassword: ${c.temporaryPassword}", fontFamily = FontFamily.Monospace,
+                    Text("${c.fullName} logs in with this email and the password you set.")
+                    Text("Email: ${c.email}", fontFamily = FontFamily.Monospace,
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Anylo.colors.tint).padding(12.dp))
                 }
             },
@@ -321,15 +330,16 @@ private fun AddStaffDialog(app: AppState, onDismiss: () -> Unit, onCreated: (Sta
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var manager by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss, title = { Text("Add staff") },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         confirmButton = {
-            TextButton(enabled = name.length >= 2 && "@" in email, onClick = {
+            TextButton(enabled = name.length >= 2 && "@" in email && password.length >= 8, onClick = {
                 scope.launch {
-                    runCatching { app.session.api.addStaff(StaffReq(name.trim(), email.trim(), if (manager) "manager" else "salesperson")) }
+                    runCatching { app.session.api.addStaff(StaffReq(name.trim(), email.trim(), if (manager) "manager" else "salesperson", password)) }
                         .onSuccess(onCreated).onFailure { error = app.session.messageOf(it) }
                 }
             }) { Text("Add") }
@@ -339,6 +349,7 @@ private fun AddStaffDialog(app: AppState, onDismiss: () -> Unit, onCreated: (Sta
                 ErrorBanner(error)
                 AnyloField("Full name", name, { name = it })
                 AnyloField("Email (used to log in)", email, { email = it }, keyboard = KeyboardType.Email)
+                AnyloField("Password for them", password, { password = it }, password = true, hint = "At least 8 characters. Tell them yourself.")
                 if (app.can("staff.managers")) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Make them a manager", Modifier.weight(1f)); Switch(checked = manager, onCheckedChange = { manager = it })
                 }

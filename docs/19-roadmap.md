@@ -393,6 +393,9 @@ Follow `15-ios.md` §6. Each step splits into the same feature-sized commits as 
 - [x] Bills editable until GST filing (this month, last month until the 10th), even after printing; owner/manager, no returns, marked Edited (Android and web)
 - [x] Owner/manager edits: customers, suppliers, expenses, workers, staff name/role, item categories; cancel a purchase; delete a loan; remove an item
 - [x] Partial edits from the phone keep the fields it didn't send
+- [x] Staff: owner sets the password (no generated defaults), delete staff
+- [x] Returns show on the bill and bills list (refunded amount, returned qty per line, "waiting for approval" for salesperson returns)
+- [x] Bulk upload: unchanged rows skipped, overwrites listed with a warning, repeats inside one file flagged
 
 ## Parity checklist
 

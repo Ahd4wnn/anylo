@@ -286,9 +286,23 @@ def test_salesperson_return_goes_through_approval(c: TestClient) -> None:
     )
     assert r.status_code == 202 and r.json()["approval_required"]
     assert c.get("/v1/credit-notes", headers=h).json()["items"] == []
+    stock = lambda: c.get("/v1/products", headers=h).json()["items"][0]["variants"][0]["stock_qty"]
+    before = stock()
+    # Until the owner approves, the bill and the bills list say a return is waiting.
+    got = c.get(f"/v1/invoices/{inv['id']}", headers=h).json()
+    assert got["return_pending"] is True and got["returned_total"] == "0"
+    row = c.get("/v1/invoices", headers=h).json()["items"][0]
+    assert row["return_pending"] is True
     done = c.post(f"/v1/approvals/{r.json()['approval_id']}/approve", headers=h, json={}).json()
     assert done["result"]["grand_total"] == "100.00"
     assert len(c.get("/v1/credit-notes", headers=h).json()["items"]) == 1
+    got = c.get(f"/v1/invoices/{inv['id']}", headers=h).json()
+    assert (got["return_pending"], got["returned_total"], got["lines"][0]["returned_qty"]) == (
+        False,
+        "100.00",
+        "1.000",
+    )
+    assert float(stock()) == float(before) + 1  # approved return goes back on the shelf
 
 
 def test_credit_limit_blocks_salesperson_only(c: TestClient) -> None:

@@ -70,10 +70,10 @@ export function Section({ title, description, children, footer }: { title: strin
   );
 }
 
-export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "success" | "warning" | "brand"; children: ReactNode }) {
+export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "success" | "warning" | "brand" | "danger"; children: ReactNode }) {
   const tones = {
     neutral: "bg-surface-2 text-text-2", success: "bg-success-soft text-success",
-    warning: "bg-warning-soft text-warning", brand: "bg-primary-soft text-on-primary-soft",
+    warning: "bg-warning-soft text-warning", brand: "bg-primary-soft text-on-primary-soft", danger: "bg-danger-soft text-danger",
   };
   return <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${tones[tone]}`}>{children}</span>;
 }

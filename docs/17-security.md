@@ -26,7 +26,7 @@ Anylo holds money records, customer phone numbers and tax data for many business
   - Reuse of an old token revokes the whole `family_id`.
   - 30-day sliding expiry, 90-day absolute.
 - **Password reset:** a single-use token, 30 min, emailed. The response is always identical, to prevent enumeration.
-- **Staff passwords set by managers:** temporary and shown once, with a forced change at first login.
+- **Staff passwords set by managers:** the owner/manager types the password when adding staff or later (no generated defaults); setting one ends that person's sessions. Staff can change their own in Settings.
 
 ## 3. Authorization
 

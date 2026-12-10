@@ -43,7 +43,7 @@ export function OnboardingPage() {
     <Section key="s" title="Add your staff" description="Optional. Each salesperson gets their own login so every bill shows who made it."
       footer={<Button size="md" onClick={next}>{added.length ? "Continue" : "Skip for now"}</Button>}>
       {added.length > 0 && <p className="rounded-lg bg-success-soft px-4 py-3 text-sm text-success">Added: {added.join(", ")}. Their login details are in Settings → Staff.</p>}
-      <AddStaffForm onCreated={(c) => setAdded((a) => [...a, `${c.full_name} (password ${c.temporary_password})`])} />
+      <AddStaffForm onCreated={(c) => setAdded((a) => [...a, `${c.full_name} (${c.email})`])} />
     </Section>,
     <Section key="p" title="Add your items" description="Start with common items for your type of shop, or import your own list. You can do this later too."
       footer={<Button size="md" onClick={next}>{starter ? "Continue" : "Skip for now"}</Button>}>

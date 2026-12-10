@@ -99,6 +99,8 @@ fun SalesScreen(app: AppState, onEditBill: () -> Unit = {}) {
                         Text("₹${money(inv.grandTotal)}", fontWeight = FontWeight.SemiBold)
                         when {
                             inv.status == "cancelled" -> Pill("Cancelled")
+                            inv.returnPending -> Pill("Return waiting")
+                            BigDecimal(inv.returnedTotal).signum() > 0 -> Pill("Returned ₹${money(inv.returnedTotal)}")
                             BigDecimal(inv.dueTotal).signum() > 0 -> Pill("Due ₹${money(inv.dueTotal)}")
                             else -> Text(inv.methods.joinToString(" + ") { it.uppercase() }, color = Anylo.colors.text2, style = MaterialTheme.typography.bodySmall)
                         }
@@ -140,12 +142,15 @@ private fun InvoiceScreen(app: AppState, id: String, onEditBill: () -> Unit, onB
             Text(if (bill.status == "cancelled") "${bill.title} · CANCELLED" else bill.title + if (bill.isEdited) " · Edited" else "", fontWeight = FontWeight.Bold)
             Text(whenText(bill.issuedAt, "dd MMM yyyy, hh:mm a"), color = Anylo.colors.text2)
             bill.cancelReason?.let { Text("Reason: $it", color = Anylo.colors.danger) }
+            if (BigDecimal(bill.returnedTotal).signum() > 0) Text("Returned · ₹${money(bill.returnedTotal)} refunded or credited", color = Anylo.colors.danger, fontWeight = FontWeight.SemiBold)
+            if (bill.returnPending) Text("A return on this bill is waiting for the owner or manager to approve (Home → Approvals). Stock comes back once approved.", color = Anylo.colors.warning)
             bill.buyer?.let { b -> Text("Bill to: " + listOfNotNull(b.name, b.phone, b.gstin).joinToString(" · ")) }
             bill.lines.forEach { l ->
                 Row {
                     Column(Modifier.weight(1f)) {
                         Text(if (l.variantName != null) "${l.name} (${l.variantName})" else l.name)
                         Text("${BigDecimal(l.qty).stripTrailingZeros().toPlainString()} ${l.unit.lowercase()} × ₹${money(l.unitPrice)}", color = Anylo.colors.text2, style = MaterialTheme.typography.bodySmall)
+                        if (BigDecimal(l.returnedQty).signum() > 0) Text("Returned ${BigDecimal(l.returnedQty).stripTrailingZeros().toPlainString()} ${l.unit.lowercase()}", color = Anylo.colors.danger, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                     }
                     Text("₹${money(l.lineTotal)}")
                 }

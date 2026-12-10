@@ -49,7 +49,8 @@ Permission keys refer to `03-roles-permissions.md`. Abbreviations: **O** owner, 
 | GET | /shop/staff | O M | Staff list |
 | POST | /shop/staff | O M | Create user (M: salesperson only) |
 | PATCH | /shop/staff/{id} | O M | Name, role, active |
-| POST | /shop/staff/{id}/reset-password | O M | Sets a temporary password, shown once, forced change on first login |
+| POST | /shop/staff/{id}/reset-password | O M | Sets the password the owner/manager types (`{password}`, 8+ chars); ends their sessions |
+| DELETE | /shop/staff/{id} | O M | Deletes a staff login (row kept for old bills' "made by"; email and mobile freed) |
 | DELETE | /shop/staff/{id} | O M | Deactivate + anonymize after 30 days |
 | POST | /shops | O | Owner creates an additional shop (new trial subscription) |
 | DELETE | /shop | O | Type-to-confirm, soft delete, 30-day restore |

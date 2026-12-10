@@ -158,14 +158,19 @@ class ValuationOut(BaseModel):
 class ImportRow(BaseModel):
     row: int
     name: str
-    action: Literal["create", "update", "skip"]
+    action: Literal["create", "update", "same", "skip"]
     errors: list[str]
+    changes: list[str] = Field(
+        default_factory=list, description="What an update overwrites, e.g. 'price 40.00 → 45.00'."
+    )
+    warnings: list[str] = Field(default_factory=list)
 
 
 class ImportResult(BaseModel):
     committed: bool
     creates: int
     updates: int
+    unchanged: int = 0
     errors: int
     rows: list[ImportRow]
 

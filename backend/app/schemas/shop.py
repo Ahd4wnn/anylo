@@ -122,6 +122,15 @@ class StaffIn(BaseModel):
     email: EmailStr
     phone: str | None = Field(default=None, pattern=PHONE)
     role: StaffRole = "salesperson"
+    password: str = Field(
+        min_length=8,
+        max_length=128,
+        description="Chosen by the owner/manager; no generated passwords.",
+    )
+
+
+class StaffPasswordIn(BaseModel):
+    password: str = Field(min_length=8, max_length=128)
 
 
 class StaffPatch(BaseModel):
@@ -139,9 +148,3 @@ class StaffOut(BaseModel):
     is_active: bool
     last_login_at: datetime | None
     must_change_password: bool
-
-
-class StaffCreated(StaffOut):
-    temporary_password: str = Field(
-        description="Shown once. The user must change it at first login."
-    )

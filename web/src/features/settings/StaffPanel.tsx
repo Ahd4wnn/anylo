@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Copy, KeyRound, UserPlus } from "lucide-react";
+import { KeyRound, Trash2, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { api, ApiError } from "@/api/client";
 import { FormError } from "@/features/auth/AuthShell";
@@ -11,34 +11,12 @@ import { Select } from "@/ui/Select";
 import { EditDialog } from "@/ui/EditDialog";
 import { Badge, Dialog, Section, useToast } from "@/ui/primitives";
 
-type Created = Staff & { temporary_password: string };
-
-function Credentials({ created, onDone }: { created: Created; onDone: () => void }) {
-  const toast = useToast((s) => s.show);
-  const text = `Anylo login\nEmail: ${created.email}\nTemporary password: ${created.temporary_password}`;
-  return (
-    <div className="space-y-4">
-      <p className="text-text-2">Share these with <span className="font-semibold text-text">{created.full_name}</span>. They'll choose their own password after logging in. <span className="font-medium text-text">This password is shown only once.</span></p>
-      <div className="rounded-lg bg-tint p-4 font-mono text-[15px] leading-7">
-        <div>Email: {created.email}</div>
-        <div>Password: <span className="font-bold tracking-wider">{created.temporary_password}</span></div>
-      </div>
-      <div className="flex gap-3">
-        <Button variant="secondary" size="md" className="flex-1" onClick={() => { void navigator.clipboard.writeText(text); toast("Copied"); }}>
-          <Copy className="h-4 w-4" aria-hidden />Copy
-        </Button>
-        <Button size="md" className="flex-1" onClick={onDone}>Done</Button>
-      </div>
-    </div>
-  );
-}
-
-export function AddStaffForm({ onCreated }: { onCreated: (c: Created) => void }) {
+export function AddStaffForm({ onCreated }: { onCreated: (s: Staff) => void }) {
   const canManagers = useAuth((s) => s.can("staff.managers"));
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const create = useMutation({
-    mutationFn: (body: Record<string, string | null>) => api<Created>("/shop/staff", { method: "POST", json: body }),
+    mutationFn: (body: Record<string, string | null>) => api<Staff>("/shop/staff", { method: "POST", json: body }),
     onSuccess: (c) => { void qc.invalidateQueries({ queryKey: ["staff"] }); onCreated(c); },
     onError: (e) => setError(e instanceof ApiError ? e.message : "Couldn't add this person."),
   });
@@ -54,6 +32,7 @@ export function AddStaffForm({ onCreated }: { onCreated: (c: Created) => void })
       <Field label="Full name" name="full_name" required />
       <Field label="Email (used to log in)" name="email" type="email" required />
       <Field label="Mobile (optional)" name="phone" inputMode="numeric" maxLength={10} />
+      <Field label="Password for them" name="password" type="password" required minLength={8} hint="At least 8 characters. Tell them yourself; you can change it any time." />
       <Select label="Role" name="role" defaultValue="salesperson"
         options={[{ value: "salesperson", label: "Salesperson: makes bills" }, ...(canManagers ? [{ value: "manager", label: "Manager: runs the shop" }] : [])]} />
       <Button type="submit" className="w-full" loading={create.isPending}><UserPlus className="h-4 w-4" aria-hidden />Add staff</Button>
@@ -68,21 +47,25 @@ export function StaffPanel() {
   const qc = useQueryClient();
   const toast = useToast((s) => s.show);
   const [adding, setAdding] = useState(false);
-  const [created, setCreated] = useState<Created | null>(null);
+  const [settingPw, setSettingPw] = useState<Staff | null>(null);
+  const [deleting, setDeleting] = useState<Staff | null>(null);
 
   const [editing, setEditing] = useState<Staff | null>(null);
   const update = useMutation({
     mutationFn: ({ id, ...body }: { id: string; is_active: boolean }) => api(`/shop/staff/${id}`, { method: "PATCH", json: body }),
     onSuccess: (_d, v) => { void qc.invalidateQueries({ queryKey: ["staff"] }); toast(v.is_active ? "Switched on" : "Switched off. They've been logged out."); },
   });
-  const reset = useMutation({
-    mutationFn: (id: string) => api<Created>(`/shop/staff/${id}/reset-password`, { method: "POST" }),
-    onSuccess: (c) => { setCreated(c); setAdding(true); },
-  });
 
   return (
     <Section title="Staff" description="Each person gets their own login, so every bill shows who made it."
-      footer={<Button size="md" onClick={() => { setCreated(null); setAdding(true); }}><UserPlus className="h-4 w-4" aria-hidden />Add staff</Button>}>
+      footer={<Button size="md" onClick={() => setAdding(true)}><UserPlus className="h-4 w-4" aria-hidden />Add staff</Button>}>
+      {settingPw && <EditDialog title={`New password for ${settingPw.full_name}`} onClose={() => setSettingPw(null)}
+        fields={[{ name: "password", label: "New password (at least 8 characters)", type: "password" }]}
+        extra={<p className="text-sm text-text-2">They're logged out everywhere and log in again with this password.</p>}
+        onSave={async (v) => { await api(`/shop/staff/${settingPw.id}/reset-password`, { method: "POST", json: { password: v.password } }); toast("Password changed"); }} />}
+      {deleting && <EditDialog title={`Delete ${deleting.full_name}`} fields={[]} deleteLabel="Delete staff" onClose={() => setDeleting(null)}
+        extra={<p className="text-text-2">Their login stops working. Old bills still show their name.</p>}
+        onDelete={async () => { await api(`/shop/staff/${deleting.id}`, { method: "DELETE" }); void qc.invalidateQueries({ queryKey: ["staff"] }); toast("Staff deleted"); }} />}
       {editing && <EditDialog title={`Edit ${editing.full_name}`} onClose={() => setEditing(null)}
         fields={[{ name: "full_name", label: "Name", defaultValue: editing.full_name }]}
         extra={<label className="block text-sm font-semibold">Role
@@ -107,9 +90,10 @@ export function StaffPanel() {
                 {s.must_change_password && s.is_active && <Badge tone="warning">Not logged in yet</Badge>}
                 {!locked && s.id !== me?.user.id && (
                   <div className="flex gap-1">
-                    <Button variant="ghost" size="md" onClick={() => reset.mutate(s.id)} aria-label={`New password for ${s.full_name}`}><KeyRound className="h-4 w-4" /></Button>
+                    <Button variant="ghost" size="md" onClick={() => setSettingPw(s)} aria-label={`New password for ${s.full_name}`}><KeyRound className="h-4 w-4" /></Button>
                     <Button variant="ghost" size="md" onClick={() => setEditing(s)}>Edit</Button>
                     <Button variant="ghost" size="md" onClick={() => update.mutate({ id: s.id, is_active: !s.is_active })}>{s.is_active ? "Switch off" : "Switch on"}</Button>
+                    <Button variant="ghost" size="md" onClick={() => setDeleting(s)} aria-label={`Delete ${s.full_name}`}><Trash2 className="h-4 w-4" /></Button>
                   </div>
                 )}
               </li>
@@ -117,8 +101,8 @@ export function StaffPanel() {
           })}
         </ul>
       )}
-      <Dialog open={adding} onClose={() => setAdding(false)} title={created ? "Login details" : "Add staff"}>
-        {created ? <Credentials created={created} onDone={() => setAdding(false)} /> : <AddStaffForm onCreated={setCreated} />}
+      <Dialog open={adding} onClose={() => setAdding(false)} title="Add staff">
+        <AddStaffForm onCreated={(c) => { setAdding(false); toast(`${c.full_name} added. They log in with ${c.email} and the password you set.`); }} />
       </Dialog>
     </Section>
   );

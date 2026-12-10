@@ -13,7 +13,7 @@ const Back = () => (
   <Link to="/app/items" className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-text-2 hover:text-text"><ArrowLeft className="h-4 w-4" aria-hidden />Items</Link>
 );
 
-interface ImportResult { committed: boolean; creates: number; updates: number; errors: number; rows: { row: number; name: string; action: string; errors: string[] }[] }
+interface ImportResult { committed: boolean; creates: number; updates: number; unchanged: number; errors: number; rows: { row: number; name: string; action: string; errors: string[]; changes: string[]; warnings: string[] }[] }
 
 export function ImportPage() {
   const refresh = useCatalogueRefresh();
@@ -67,22 +67,33 @@ export function ImportPage() {
             <div className="space-y-4">
               <div className="flex flex-wrap gap-2">
                 <Badge tone="success">{result.creates} new</Badge><Badge tone="brand">{result.updates} updates</Badge>
+                {result.unchanged > 0 && <Badge>{result.unchanged} already the same (skipped)</Badge>}
                 {result.errors > 0 && <Badge tone="warning">{result.errors} rows need fixing</Badge>}
                 {result.committed && <Badge tone="success">Saved</Badge>}
               </div>
+              {!result.committed && result.updates > 0 && (
+                <p role="alert" className="rounded-lg bg-warning-soft px-4 py-3 text-sm font-medium text-warning">
+                  {result.updates} item{result.updates > 1 ? "s" : ""} already in Anylo will be overwritten with the values in your file. Check the changes below before you import.
+                </p>
+              )}
               <ul className="max-h-80 divide-y divide-border overflow-auto rounded-lg border border-border">
                 {result.rows.map((r) => (
                   <li key={r.row} className="flex items-start gap-3 px-4 py-2.5 text-sm">
                     {r.errors.length ? <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden /> : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />}
                     <span className="w-14 shrink-0 text-text-3">Row {r.row}</span>
                     <span className="flex-1"><span className="font-medium">{r.name || "—"}</span>
-                      {r.errors.length ? <span className="block text-danger">{r.errors.join("; ")}</span> : <span className="ml-2 capitalize text-text-2">{r.action}</span>}</span>
+                      {r.errors.length ? <span className="block text-danger">{r.errors.join("; ")}</span>
+                        : <span className={`ml-2 ${r.action === "update" ? "font-semibold text-warning" : "text-text-2"}`}>{{ create: "New", update: "Overwrites", same: "Already the same", skip: "Skipped" }[r.action] ?? r.action}</span>}
+                      {r.changes.length > 0 && <span className="block text-text-2">{r.changes.join(" · ")}</span>}
+                      {r.warnings.map((w) => <span key={w} className="block text-warning">{w}</span>)}</span>
                   </li>
                 ))}
               </ul>
               {!result.committed && (result.errors > 0
                 ? <p className="text-sm text-text-2">Fix the rows above in your file and choose it again.</p>
-                : <Button loading={busy} onClick={() => file && void run(file, true)}>Import {result.creates + result.updates} items</Button>)}
+                : (result.creates + result.updates === 0
+                  ? <p className="text-sm text-text-2">Everything in this file is already in Anylo. Nothing to import.</p>
+                  : <Button loading={busy} onClick={() => file && void run(file, true)}>{result.updates > 0 ? `Import: ${result.creates} new, overwrite ${result.updates}` : `Import ${result.creates} items`}</Button>))}
             </div>
           )}
         </Section>

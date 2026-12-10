@@ -64,10 +64,15 @@ def add_staff(c: TestClient, h: dict[str, str], role: str, email_: str) -> tuple
     r = c.post(
         "/v1/shop/staff",
         headers=h,
-        json={"full_name": f"{role} one", "email": email_, "role": role},
+        json={
+            "full_name": f"{role} one",
+            "email": email_,
+            "role": role,
+            "password": "staff-pass-1",
+        },
     )
     assert r.status_code == 201, r.text
-    return r.json()["id"], r.json()["temporary_password"]
+    return r.json()["id"], "staff-pass-1"
 
 
 def test_shop_profile_and_upi_owner_only(c: TestClient, owner: dict[str, str]) -> None:
@@ -128,17 +133,21 @@ def test_tax_profile_is_owner_only(c: TestClient, owner: dict[str, str]) -> None
 
 def test_staff_lifecycle_and_role_rules(c: TestClient, owner: dict[str, str]) -> None:
     mid, mpw = add_staff(c, owner, "manager", "m@shop.in")
-    assert re.fullmatch(r"[a-z2-9]{10}", mpw)
     mgr = login(c, "m@shop.in", mpw)
     me = c.get("/v1/auth/me", headers=mgr).json()
-    assert me["user"]["must_change_password"] is True and "ai.use" not in me["permissions"]
+    assert me["user"]["must_change_password"] is False and "ai.use" not in me["permissions"]
 
     # Managers create salespeople but not managers, and cannot touch other managers.
     sid, spw = add_staff(c, mgr, "salesperson", "s@shop.in")
     r = c.post(
         "/v1/shop/staff",
         headers=mgr,
-        json={"full_name": "x y", "email": "m2@shop.in", "role": "manager"},
+        json={
+            "full_name": "x y",
+            "email": "m2@shop.in",
+            "role": "manager",
+            "password": "staff-pass-1",
+        },
     )
     assert r.status_code == 403
     assert c.patch(f"/v1/shop/staff/{mid}", headers=mgr, json={"is_active": False}).status_code in (
@@ -158,18 +167,22 @@ def test_staff_lifecycle_and_role_rules(c: TestClient, owner: dict[str, str]) ->
 
     # Duplicate email across the platform is a clean 409.
     r = c.post(
-        "/v1/shop/staff", headers=owner, json={"full_name": "dup e", "email": "ravi@shop.in"}
+        "/v1/shop/staff",
+        headers=owner,
+        json={"full_name": "dup e", "email": "ravi@shop.in", "password": "staff-pass-1"},
     )
     assert r.status_code == 409
     roles = sorted(s["role"] for s in c.get("/v1/shop/staff", headers=owner).json())
     assert roles == ["manager", "salesperson"]
 
 
-def test_staff_reset_and_forced_change(c: TestClient, owner: dict[str, str]) -> None:
-    sid, _ = add_staff(c, owner, "salesperson", "s@shop.in")
-    new_pw = c.post(f"/v1/shop/staff/{sid}/reset-password", headers=owner).json()[
-        "temporary_password"
-    ]
+def test_staff_password_set_by_owner_and_delete(c: TestClient, owner: dict[str, str]) -> None:
+    sid, old = add_staff(c, owner, "salesperson", "s@shop.in")
+    first = login(c, "s@shop.in", old)
+    new_pw = "owner-chose-1"
+    r = c.post(f"/v1/shop/staff/{sid}/reset-password", headers=owner, json={"password": new_pw})
+    assert r.status_code == 200 and r.json()["must_change_password"] is False
+    assert c.get("/v1/auth/me", headers=first).status_code == 401  # old login ended
     h = login(c, "s@shop.in", new_pw)
     r = c.post(
         "/v1/auth/password/change",
@@ -180,6 +193,19 @@ def test_staff_reset_and_forced_change(c: TestClient, owner: dict[str, str]) -> 
     h2 = {"Authorization": f"Bearer {r.json()['access_token']}"}
     assert c.get("/v1/auth/me", headers=h2).json()["user"]["must_change_password"] is False
     assert c.get("/v1/auth/me", headers=h).status_code == 401  # old token revoked
+
+    # Delete: gone from the list, can't log in, and the email can be used again.
+    me_id = c.get("/v1/auth/me", headers=owner).json()["user"]["id"]
+    assert c.delete(f"/v1/shop/staff/{me_id}", headers=owner).status_code in (400, 404)
+    assert c.delete(f"/v1/shop/staff/{sid}", headers=owner).status_code == 204
+    assert c.get("/v1/shop/staff", headers=owner).json() == []
+    assert c.get("/v1/auth/me", headers=h2).status_code == 401
+    r = c.post(
+        "/v1/auth/login",
+        json={"login": "s@shop.in", "password": "my-own-pass", "platform": "android"},
+    )
+    assert r.status_code in (400, 401)
+    add_staff(c, owner, "salesperson", "s@shop.in")
 
 
 def test_forgot_and_reset_password(c: TestClient, owner: dict[str, str]) -> None:

@@ -56,6 +56,8 @@ export function SalesPage() {
                 </div>
                 <div className="hidden gap-1.5 sm:flex">
                   {i.status === "cancelled" && <Badge>Cancelled</Badge>}
+                  {Number(i.returned_total) > 0 && <Badge tone="danger">Returned {formatINR(i.returned_total)}</Badge>}
+                  {i.return_pending && <Badge tone="warning">Return waiting for approval</Badge>}
                   {Number(i.due_total) > 0 && i.status === "issued" && <Badge tone="warning">Due {formatINR(i.due_total)}</Badge>}
                   {i.methods.map((m) => <Badge key={m} tone="brand">{m.toUpperCase()}</Badge>)}
                 </div>
@@ -89,6 +91,9 @@ export function ReceiptView({ r }: { r: Receipt }) {
           <p className="tnum">{r.number}</p>
           <p className="text-sm text-text-2">{new Date(r.issued_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</p>
           {r.status === "cancelled" && <Badge>Cancelled</Badge>}
+          {r.is_edited && <Badge tone="neutral">Edited</Badge>}
+          {Number(r.returned_total ?? 0) > 0 && <Badge tone="danger">Returned {formatINR(r.returned_total ?? 0)}</Badge>}
+          {r.return_pending && <Badge tone="warning">Return waiting for owner/manager approval</Badge>}
         </div>
       </div>
       {r.composition_note && <p className="mt-3 text-sm text-text-2">{r.composition_note}</p>}
@@ -101,7 +106,7 @@ export function ReceiptView({ r }: { r: Receipt }) {
         <thead><tr className="border-b border-border text-left text-text-2"><th className="py-2 font-medium">Item</th><th className="text-right font-medium">Qty</th><th className="text-right font-medium">Rate</th>{reg && <th className="text-right font-medium">GST</th>}<th className="text-right font-medium">Amount</th></tr></thead>
         <tbody className="divide-y divide-border">
           {r.lines.map((l, i) => (
-            <tr key={i}><td className="py-2.5">{l.name}{l.variant_name && <span className="text-text-2"> · {l.variant_name}</span>}{l.hsn && <span className="block text-xs text-text-3">HSN {l.hsn}</span>}</td>
+            <tr key={i}><td className="py-2.5">{l.name}{l.variant_name && <span className="text-text-2"> · {l.variant_name}</span>}{l.hsn && <span className="block text-xs text-text-3">HSN {l.hsn}</span>}{Number(l.returned_qty) > 0 && <span className="block text-xs font-semibold text-danger">Returned {Number(l.returned_qty).toLocaleString("en-IN")} {l.unit.toLowerCase()}</span>}</td>
               <td className="tnum text-right">{Number(l.qty).toLocaleString("en-IN")} {l.unit.toLowerCase()}</td>
               <td className="tnum text-right">{formatINR(l.unit_price, { always: true })}</td>
               {reg && <td className="tnum text-right">{Number(l.tax_rate)}%</td>}

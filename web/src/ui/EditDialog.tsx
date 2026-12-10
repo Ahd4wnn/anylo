@@ -5,7 +5,7 @@ import { Button } from "@/ui/Button";
 import { Field } from "@/ui/Field";
 import { Dialog } from "@/ui/primitives";
 
-export interface EditFieldDef { name: string; label: string; defaultValue?: string | null; inputMode?: "decimal" | "numeric" | "tel" | "text" }
+export interface EditFieldDef { name: string; label: string; defaultValue?: string | null; inputMode?: "decimal" | "numeric" | "tel" | "text"; type?: "password" | "text" }
 
 /**
  * One dialog for every edit (owner/manager): fields in, Save out, and an optional delete that asks twice.
@@ -41,7 +41,7 @@ export function EditDialog({ title, fields, extra, onSave, onDelete, deleteLabel
           </>
         ) : (
           <>
-            {fields.map((f) => <Field key={f.name} label={f.label} name={f.name} defaultValue={f.defaultValue ?? ""} inputMode={f.inputMode} />)}
+            {fields.map((f) => <Field key={f.name} label={f.label} name={f.name} defaultValue={f.defaultValue ?? ""} inputMode={f.inputMode} type={f.type} />)}
             {extra}
             <div className="flex gap-2">
               {onDelete && <Button type="button" variant="ghost" className="flex-1 text-danger" onClick={() => setConfirm(true)}>{deleteLabel}</Button>}

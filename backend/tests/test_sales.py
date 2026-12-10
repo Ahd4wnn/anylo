@@ -103,16 +103,21 @@ def bill(c: TestClient, h: dict[str, str], lines: list[dict], **kw: object) -> d
 
 
 def staff(c: TestClient, owner: dict[str, str], role: str = "salesperson") -> dict[str, str]:
-    s = c.post(
+    c.post(
         "/v1/shop/staff",
         headers=owner,
-        json={"full_name": "Staff One", "email": f"{role}@shop.in", "role": role},
+        json={
+            "full_name": "Staff One",
+            "email": f"{role}@shop.in",
+            "role": role,
+            "password": "staff-pass-1",
+        },
     ).json()
     t = c.post(
         "/v1/auth/login",
         json={
             "login": f"{role}@shop.in",
-            "password": s["temporary_password"],
+            "password": "staff-pass-1",
             "platform": "android",
         },
     ).json()

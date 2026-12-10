@@ -79,6 +79,11 @@ def test_accountant_reads_but_cannot_write(c: TestClient) -> None:
     r = c.post(
         "/v1/shop/staff",
         headers=manager,
-        json={"full_name": "CA Two", "email": "ca2@shop.in", "role": "accountant"},
+        json={
+            "full_name": "CA Two",
+            "email": "ca2@shop.in",
+            "role": "accountant",
+            "password": "staff-pass-1",
+        },
     )
     assert r.status_code == 403  # only the owner invites the accountant

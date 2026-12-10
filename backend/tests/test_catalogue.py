@@ -229,12 +229,14 @@ def test_low_stock_valuation_and_filters(c: TestClient) -> None:
 def test_archive_restore_and_permissions(c: TestClient) -> None:
     h = signup(c)
     p = make(c, h)
-    staff = c.post(
-        "/v1/shop/staff", headers=h, json={"full_name": "Sal Person", "email": "s@shop.in"}
+    c.post(
+        "/v1/shop/staff",
+        headers=h,
+        json={"full_name": "Sal Person", "email": "s@shop.in", "password": "staff-pass-1"},
     ).json()
     sh = c.post(
         "/v1/auth/login",
-        json={"login": "s@shop.in", "password": staff["temporary_password"], "platform": "android"},
+        json={"login": "s@shop.in", "password": "staff-pass-1", "platform": "android"},
     ).json()
     s = {"Authorization": f"Bearer {sh['access_token']}"}
     assert c.get("/v1/products", headers=s).json()["total"] == 1
@@ -337,9 +339,28 @@ def test_import_dry_run_commit_and_update(c: TestClient) -> None:
     res = up(mixed, False).json()
     assert res["committed"] is False and res["errors"] == 1 and res["rows"][1]["errors"]
     fixed = _xlsx([head, ["Tea", "250 g", "", "TEA-250", "", "", "PAC", "150", "145", ""]])
-    assert up(fixed, False).json() == {**up(fixed, True).json(), "committed": True}
+    preview = up(fixed, True).json()
+    assert preview["rows"][0]["changes"] == ["price 140.00 → 145"]  # the overwrite warning
+    assert up(fixed, False).json() == {**preview, "committed": True}
     tea = c.get("/v1/products/lookup", headers=h, params={"code": "TEA-250"}).json()["variant"]
     assert tea["sale_price"] == "145.00" and tea["stock_qty"] == "10"  # stock untouched by updates
+
+    # The same file again changes nothing; a repeat inside one file is flagged, never a second item.
+    again = up(fixed, True).json()
+    assert (again["updates"], again["unchanged"], again["rows"][0]["action"]) == (0, 1, "same")
+    twice = _xlsx(
+        [
+            head,
+            ["Jam", "", "", "", "", "", "NOS", "", "90", ""],
+            ["jam ", "", "", "", "", "", "NOS", "", "95", ""],
+        ]
+    )
+    res = up(twice, False).json()
+    assert res["creates"] == 1 and res["rows"][1]["warnings"] == [
+        "Same item as row 2: this row wins"
+    ]
+    jams = [p for p in c.get("/v1/products", headers=h, params={"q": "jam"}).json()["items"]]
+    assert len(jams) == 1 and jams[0]["variants"][0]["sale_price"] == "95.00"
 
 
 def test_export_template_labels(c: TestClient) -> None:

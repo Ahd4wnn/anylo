@@ -86,7 +86,13 @@ def read_sheet(data: bytes, filename: str) -> list[dict[str, str]]:
     body = [r for r in rows[1:] if any(r)]
     if len(body) > MAX_ROWS:
         raise AppError("import.too_many", f"Import at most {MAX_ROWS:,} rows at a time.", 400)
-    return [dict(zip(header, r + [""] * (len(header) - len(r)), strict=False)) for r in body]
+    return [
+        {
+            k: " ".join(str(v).split())
+            for k, v in zip(header, r + [""] * (len(header) - len(r)), strict=False)
+        }
+        for r in body
+    ]
 
 
 def _dec(v: str, field: str) -> Decimal | None:
@@ -143,6 +149,47 @@ def _find_variant(db: Session, shop_id: UUID, r: dict[str, str]) -> Any:
     ).first()
 
 
+VARIANT_FIELDS = {
+    "sale_price": "price",
+    "mrp": "MRP",
+    "cost_price": "cost",
+    "reorder_level": "reorder level",
+    "sku": "SKU",
+    "barcode": "barcode",
+}
+PRODUCT_FIELDS = {
+    "category_id": "category",
+    "brand": "brand",
+    "hsn_code": "HSN",
+    "tax_rate_id": "GST rate",
+    "unit_code": "unit",
+    "price_includes_tax": "price includes tax",
+}
+
+
+def _changes(
+    r: dict[str, str], fields: dict[str, Any], p: dict[str, Any], v: dict[str, Any]
+) -> list[str]:
+    """What an import row would overwrite on an existing item; only columns the row fills count."""
+    out: list[str] = []
+    for col, label in VARIANT_FIELDS.items():
+        new = r.get(col, "")
+        if not new:
+            continue
+        old = v.get(col)
+        same = (
+            (str(old or "").lower() == new.lower())
+            if col in ("sku", "barcode")
+            else (_dec(new, col) == (Decimal(str(old)) if old is not None else None))
+        )
+        if not same:
+            out.append(f"{label} {old if old is not None else '-'} → {new}")
+    for col, label in PRODUCT_FIELDS.items():
+        if fields.get(col) is not None and fields[col] != p.get(col):
+            out.append(f"{label} changes")
+    return out
+
+
 def import_products(
     db: Session, actor: Actor, data: bytes, filename: str, commit: bool
 ) -> dict[str, Any]:
@@ -150,10 +197,13 @@ def import_products(
     sid = shop_id_of(actor)
     rows = read_sheet(data, filename)
     report: list[dict[str, Any]] = []
-    creates = updates = 0
+    creates = updates = unchanged = 0
+    seen: dict[str, int] = {}  # item key -> first row in this file
     sp = db.begin_nested()
     for i, r in enumerate(rows, start=2):  # row 1 is the header
         errors: list[str] = []
+        changes: list[str] = []
+        warnings: list[str] = []
         action = "skip"
         try:
             if not r.get("name"):
@@ -181,11 +231,23 @@ def import_products(
             inc = r.get("price_includes_tax", "").lower()
             if inc:
                 fields["price_includes_tax"] = inc in ("yes", "y", "true", "1")
+            key = (
+                r.get("sku") or r.get("barcode") or f"{r['name']}|{r.get('variant', '')}"
+            ).lower()
+            if key in seen:
+                warnings.append(f"Same item as row {seen[key]}: this row wins")
+            seen.setdefault(key, i)
             existing = _find_variant(db, sid, r)
             with db.begin_nested():
                 if existing:
-                    action = "update"
                     p = cat.get_product(db, actor, existing.product_id)
+                    changes = _changes(
+                        r, fields, p, next(v for v in p["variants"] if v["id"] == existing.id)
+                    )
+                    action = "update" if changes else "same"
+                if existing and not changes:
+                    pass  # everything matches: leave the item alone
+                elif existing:
                     vs = [
                         variant.model_copy(update={"id": v["id"], "sku": variant.sku or v["sku"]})
                         if v["id"] == existing.id
@@ -275,7 +337,18 @@ def import_products(
             creates += 1
         elif action == "update":
             updates += 1
-        report.append({"row": i, "name": r.get("name", ""), "action": action, "errors": errors})
+        elif action == "same":
+            unchanged += 1
+        report.append(
+            {
+                "row": i,
+                "name": r.get("name", ""),
+                "action": action,
+                "errors": errors,
+                "changes": changes,
+                "warnings": warnings,
+            }
+        )
     error_count = sum(1 for x in report if x["errors"])
     committed = commit and error_count == 0
     if committed:
@@ -286,6 +359,7 @@ def import_products(
         "committed": committed,
         "creates": creates,
         "updates": updates,
+        "unchanged": unchanged,
         "errors": error_count,
         "rows": report,
     }

@@ -16,7 +16,6 @@ from app.permissions import allowed
 from app.schemas.shop import NewShopIn, ShopPatch, StaffIn, StaffPatch, TaxProfileIn
 from app.security import hash_password
 from app.services import audit
-from app.services.auth import temp_password
 from app.services.gst.india import STATES
 
 STAFF_COLS = "id, full_name, email, phone, role, is_active, last_login_at, must_change_password"
@@ -197,7 +196,11 @@ def _need_role_permission(actor: Actor, role: str) -> None:
 
 
 def _staff(db: Session, actor: Actor, user_id: UUID) -> Any:
-    u = _q(db, f"SELECT {STAFF_COLS}, shop_id FROM users WHERE id = :i", i=user_id).first()
+    u = _q(
+        db,
+        f"SELECT {STAFF_COLS}, shop_id FROM users WHERE id = :i AND deleted_at IS NULL",
+        i=user_id,
+    ).first()
     if not u or u.shop_id != shop_id_of(actor):
         raise AppError("staff.not_found", "This staff member was not found.", 404)
     return u
@@ -207,26 +210,25 @@ def list_staff(db: Session, actor: Actor) -> list[Any]:
     return list(
         _q(
             db,
-            f"SELECT {STAFF_COLS} FROM users WHERE shop_id = :s"
+            f"SELECT {STAFF_COLS} FROM users WHERE shop_id = :s AND deleted_at IS NULL"
             " ORDER BY is_active DESC, role, full_name",
             s=shop_id_of(actor),
         )
     )
 
 
-def create_staff(db: Session, actor: Actor, data: StaffIn) -> tuple[Any, str]:
+def create_staff(db: Session, actor: Actor, data: StaffIn) -> Any:
     _need_role_permission(actor, data.role)
-    password = temp_password()
     try:
         with db.begin_nested():
             u = _q(
                 db,
                 "INSERT INTO users (email, phone, full_name, password_hash, role, shop_id, must_change_password)"
-                f" VALUES (:e, :p, :n, :h, :r, :s, true) RETURNING {STAFF_COLS}",
+                f" VALUES (:e, :p, :n, :h, :r, :s, false) RETURNING {STAFF_COLS}",
                 e=str(data.email).lower(),
                 p=data.phone,
                 n=data.full_name.strip(),
-                h=hash_password(password),
+                h=hash_password(data.password),
                 r=data.role,
                 s=shop_id_of(actor),
             ).one()
@@ -235,7 +237,7 @@ def create_staff(db: Session, actor: Actor, data: StaffIn) -> tuple[Any, str]:
             "staff.exists", "Someone already uses this email or mobile on Anylo.", 409
         ) from None
     audit.record(db, actor, "staff", u.id, "create", None, {"email": u.email, "role": u.role})
-    return u, password
+    return u
 
 
 def update_staff(db: Session, actor: Actor, user_id: UUID, patch: StaffPatch) -> Any:
@@ -260,21 +262,41 @@ def update_staff(db: Session, actor: Actor, user_id: UUID, patch: StaffPatch) ->
     return _staff(db, actor, user_id)
 
 
-def reset_staff_password(db: Session, actor: Actor, user_id: UUID) -> tuple[Any, str]:
-    u = _staff(db, actor, user_id)
-    _need_role_permission(actor, u.role)
-    password = temp_password()
-    _q(
-        db,
-        "UPDATE users SET password_hash = :h, must_change_password = true,"
-        " token_version = token_version + 1, failed_logins = 0, locked_until = NULL WHERE id = :i",
-        h=hash_password(password),
-        i=user_id,
-    )
+def _end_sessions(db: Session, user_id: UUID) -> None:
+    _q(db, "UPDATE users SET token_version = token_version + 1 WHERE id = :i", i=user_id)
     _q(
         db,
         "UPDATE auth_sessions SET revoked_at = now() WHERE user_id = :i AND revoked_at IS NULL",
         i=user_id,
     )
-    audit.record(db, actor, "staff", user_id, "reset_password")
-    return _staff(db, actor, user_id), password
+
+
+def delete_staff(db: Session, actor: Actor, user_id: UUID) -> None:
+    """The row stays so old bills still say who made them; the login, email and mobile are freed."""
+    u = _staff(db, actor, user_id)
+    _need_role_permission(actor, u.role)
+    if user_id == actor.user_id:
+        raise AppError("staff.self_delete", "You can't delete your own account.", 400)
+    _q(
+        db,
+        "UPDATE users SET deleted_at = now(), is_active = false, phone = NULL,"
+        " email = 'deleted-' || id || '@anylo.invalid', pin_hash = NULL WHERE id = :i",
+        i=user_id,
+    )
+    _end_sessions(db, user_id)
+    audit.record(db, actor, "staff", user_id, "delete", {"email": u.email, "role": u.role}, None)
+
+
+def set_staff_password(db: Session, actor: Actor, user_id: UUID, password: str) -> Any:
+    u = _staff(db, actor, user_id)
+    _need_role_permission(actor, u.role)
+    _q(
+        db,
+        "UPDATE users SET password_hash = :h, must_change_password = false,"
+        " token_version = token_version + 1, failed_logins = 0, locked_until = NULL WHERE id = :i",
+        h=hash_password(password),
+        i=user_id,
+    )
+    _end_sessions(db, user_id)
+    audit.record(db, actor, "staff", user_id, "set_password")
+    return _staff(db, actor, user_id)

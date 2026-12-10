@@ -129,6 +129,8 @@ class InvoiceSummary(BaseModel):
     due_total: Money
     status: str
     created_by_name: str | None
+    returned_total: Money = Decimal("0")
+    return_pending: bool = False
     methods: list[str]
 
 

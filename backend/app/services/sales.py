@@ -783,6 +783,15 @@ def _mask(phone: str | None) -> str | None:
     return f"{phone[:2]}xxxxx{phone[-3:]}" if phone else None
 
 
+def _return_state(db: Session, invoice_id: UUID) -> dict[str, Any]:
+    r = _q(
+        db,
+        "SELECT coalesce((SELECT sum(n.grand_total) FROM credit_notes n WHERE n.original_invoice_id = :i), 0) AS returned_total, EXISTS (SELECT 1 FROM approval_requests a WHERE a.ref_id = :i AND a.kind = 'return' AND a.status = 'pending') AS return_pending",
+        i=invoice_id,
+    ).one()
+    return {"returned_total": r.returned_total, "return_pending": r.return_pending}
+
+
 def receipt(
     db: Session, actor: Actor | None, invoice_id: UUID, *, public: bool = False
 ) -> dict[str, Any]:
@@ -842,6 +851,8 @@ def receipt(
         "status": inv.status,
         "cancel_reason": inv.cancel_reason,
         "is_edited": inv.is_edited,
+        # Returns show on the bill: what was refunded and what still waits for the owner's OK.
+        **_return_state(db, inv.id),
         "issued_at": inv.issued_at,
         "handed_over": inv.handed_over_at is not None,
         "customer_id": None if public else inv.customer_id,
@@ -970,6 +981,8 @@ def list_invoices(
         f"""
         SELECT i.id, i.number, i.doc_type, i.issued_at, i.buyer_name, i.buyer_phone, i.grand_total, i.paid_total, i.due_total,
           i.status, i.created_by_name,
+          coalesce((SELECT sum(n.grand_total) FROM credit_notes n WHERE n.original_invoice_id = i.id), 0) AS returned_total,
+          EXISTS (SELECT 1 FROM approval_requests a WHERE a.ref_id = i.id AND a.kind = 'return' AND a.status = 'pending') AS return_pending,
           coalesce((SELECT array_agg(DISTINCT p.method) FROM payments p WHERE p.applies_to_type = 'invoice'
                     AND p.applies_to_id = i.id AND p.status = 'confirmed'), '{{}}') AS methods
         FROM invoices i WHERE {cond} ORDER BY i.issued_at DESC LIMIT :lim OFFSET :off""",

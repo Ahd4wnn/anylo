@@ -78,7 +78,8 @@ import retrofit2.http.Query
     @SerialName("is_active") val isActive: Boolean, @SerialName("must_change_password") val mustChangePassword: Boolean,
     @SerialName("temporary_password") val temporaryPassword: String? = null,
 )
-@Serializable data class StaffReq(@SerialName("full_name") val fullName: String, val email: String, val role: String)
+@Serializable data class StaffReq(@SerialName("full_name") val fullName: String, val email: String, val role: String, val password: String)
+@Serializable data class StaffPasswordReq(val password: String)
 @Serializable data class StaffPatch(@SerialName("is_active") val isActive: Boolean)
 @Serializable data class StaffEditReq(@SerialName("full_name") val fullName: String, val role: String)
 
@@ -104,7 +105,8 @@ interface AnyloApi {
     @POST("shop/staff") suspend fun addStaff(@Body b: StaffReq): Staff
     @PATCH("shop/staff/{id}") suspend fun patchStaff(@Path("id") id: String, @Body b: StaffPatch): Staff
     @PATCH("shop/staff/{id}") suspend fun editStaff(@Path("id") id: String, @Body b: StaffEditReq): Staff
-    @POST("shop/staff/{id}/reset-password") suspend fun resetStaff(@Path("id") id: String): Staff
+    @POST("shop/staff/{id}/reset-password") suspend fun setStaffPassword(@Path("id") id: String, @Body b: StaffPasswordReq): Staff
+    @DELETE("shop/staff/{id}") suspend fun deleteStaff(@Path("id") id: String)
 }
 
 // --- catalogue (backend/app/schemas/catalogue.py) ---
@@ -133,8 +135,8 @@ interface AnyloApi {
 @Serializable data class BarcodeDto(val barcode: String)
 @Serializable data class SnapDto(@SerialName("identified_name") val identifiedName: String, val matches: List<ProductDto> = emptyList())
 
-@Serializable data class ImportRowDto(val row: Int, val name: String, val action: String, val errors: List<String> = emptyList())
-@Serializable data class ImportResultDto(val committed: Boolean, val creates: Int, val updates: Int, val errors: Int, val rows: List<ImportRowDto>)
+@Serializable data class ImportRowDto(val row: Int, val name: String, val action: String, val errors: List<String> = emptyList(), val changes: List<String> = emptyList(), val warnings: List<String> = emptyList())
+@Serializable data class ImportResultDto(val committed: Boolean, val creates: Int, val updates: Int, val unchanged: Int = 0, val errors: Int, val rows: List<ImportRowDto>)
 
 @Serializable data class AssignReq(@SerialName("variant_ids") val variantIds: List<String>)
 @Serializable data class LabelItemReq(@SerialName("variant_id") val variantId: String, val copies: Int)
@@ -209,7 +211,9 @@ interface CatalogueApi {
 @Serializable data class Receipt(
     val id: String, val number: String, val title: String, @SerialName("composition_note") val compositionNote: String? = null,
     val status: String, @SerialName("cancel_reason") val cancelReason: String? = null, @SerialName("issued_at") val issuedAt: String,
-    @SerialName("handed_over") val handedOver: Boolean, @SerialName("is_edited") val isEdited: Boolean = false, @SerialName("customer_id") val customerId: String? = null, val shop: ReceiptShop, val buyer: ReceiptBuyer? = null,
+    @SerialName("handed_over") val handedOver: Boolean, @SerialName("is_edited") val isEdited: Boolean = false,
+    @SerialName("returned_total") val returnedTotal: String = "0", @SerialName("return_pending") val returnPending: Boolean = false,
+    @SerialName("customer_id") val customerId: String? = null, val shop: ReceiptShop, val buyer: ReceiptBuyer? = null,
     @SerialName("place_of_supply") val placeOfSupply: String, @SerialName("supply_type") val supplyType: String,
     @SerialName("state_tax_label") val stateTaxLabel: String, @SerialName("reverse_charge") val reverseCharge: String,
     val lines: List<ReceiptLine>, @SerialName("tax_summary") val taxSummary: List<TaxRow>, val totals: Totals,
@@ -220,6 +224,7 @@ interface CatalogueApi {
     val id: String, val number: String, @SerialName("issued_at") val issuedAt: String, @SerialName("buyer_name") val buyerName: String? = null,
     @SerialName("buyer_phone") val buyerPhone: String? = null, @SerialName("grand_total") val grandTotal: String,
     @SerialName("due_total") val dueTotal: String, val status: String, val methods: List<String> = emptyList(),
+    @SerialName("returned_total") val returnedTotal: String = "0", @SerialName("return_pending") val returnPending: Boolean = false,
 )
 @Serializable data class InvoicePage(val items: List<InvoiceRow>, val total: Int, @SerialName("sales_total") val salesTotal: String)
 @Serializable data class HeldReq(val label: String, val payload: CartSnapshot)

@@ -4,6 +4,10 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -168,9 +172,18 @@ fun BulkAddScreen(app: AppState, onDone: () -> Unit) {
     scanRow?.let { i -> BarcodeScanner(continuous = false, onCode = { rows[i] = rows[i].copy(barcode = it) }, onClose = { scanRow = null }) }
     preview?.let { (r, file) ->
         AlertDialog(onDismissRequest = { preview = null }, title = { Text("Ready to add") },
-            text = { Text("${r.creates} new items" + (if (r.updates > 0) " and ${r.updates} updates to items you already have" else "") + ".") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${r.creates} new items." + if (r.unchanged > 0) " ${r.unchanged} already the same (skipped)." else "")
+                    if (r.updates > 0) {
+                        Text("Warning: ${r.updates} item(s) you already have will be overwritten:", color = Anylo.colors.warning, fontWeight = FontWeight.SemiBold)
+                        r.rows.filter { it.action == "update" }.forEach { Text("• ${it.name}: ${it.changes.joinToString(", ")}", style = MaterialTheme.typography.bodySmall) }
+                    }
+                    r.rows.flatMap { row -> row.warnings.map { "Row ${row.row - 1}: $it" } }.forEach { Text(it, color = Anylo.colors.warning, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
             dismissButton = { TextButton(onClick = { preview = null }) { Text("Not yet") } },
-            confirmButton = { TextButton(onClick = { commit(file.first, file.second) }) { Text("Add them") } })
+            confirmButton = { TextButton(enabled = r.creates + r.updates > 0, onClick = { commit(file.first, file.second) }) { Text(if (r.updates > 0) "Add and overwrite" else "Add them") } })
     }
     done?.let { msg ->
         AlertDialog(onDismissRequest = { done = null }, title = { Text("Done") }, text = { Text(msg) },
